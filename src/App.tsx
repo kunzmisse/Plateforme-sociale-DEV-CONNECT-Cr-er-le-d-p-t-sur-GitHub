@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal,
   Play, Plus, Search, Send, Settings2, Sparkles, Users, Video,
-  X, Heart, Hash, Menu, Radio, Globe2, LogOut
+  X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
@@ -38,6 +38,10 @@ export default function App() {
   const [comments, setComments] = useState<Record<string, Array<{id:string;body:string;user_id:string}>>>({})
   const [following, setFollowing] = useState<string[]>([])
   const [suggestions, setSuggestions] = useState<Profile[]>([])
+  const [adminProfiles, setAdminProfiles] = useState<Array<{id:string;username:string|null;display_name:string;created_at:string}>>([])
+  const [adminPosts, setAdminPosts] = useState<Array<{id:string;user_id:string;caption:string;media_type:string;media_path:string|null;created_at:string}>>([])
+  const [adminLoading, setAdminLoading] = useState(false)
+  const isAdmin = user?.app_metadata?.role === 'admin'
   const fileInput = useRef<HTMLInputElement>(null)
 
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
@@ -96,6 +100,44 @@ export default function App() {
     void load()
     return () => { alive = false }
   }, [user])
+
+
+  useEffect(() => {
+    if (!supabase || !user || !isAdmin || activeNav !== 'Administration') return
+    let alive = true
+    async function loadAdmin() {
+      setAdminLoading(true)
+      const [membersResult, postsResult] = await Promise.all([
+        supabase!.from('dc_profiles').select('id,username,display_name,created_at').order('created_at', { ascending: false }).limit(200),
+        supabase!.from('dc_posts').select('id,user_id,caption,media_type,media_path,created_at').order('created_at', { ascending: false }).limit(200)
+      ])
+      if (!alive) return
+      if (membersResult.error || postsResult.error) notify('Chargement admin impossible : ' + (membersResult.error?.message || postsResult.error?.message))
+      setAdminProfiles(membersResult.data ?? [])
+      setAdminPosts(postsResult.data ?? [])
+      setAdminLoading(false)
+    }
+    void loadAdmin()
+    return () => { alive = false }
+  }, [user, isAdmin, activeNav])
+
+  async function removeAdminPost(post: {id:string;media_type:string;media_path:string|null}) {
+    if (!supabase || !isAdmin || !window.confirm('Supprimer définitivement cette publication et ses commentaires ?')) return
+    const commentsResult = await supabase.from('dc_comments').delete().eq('post_id', post.id)
+    if (commentsResult.error) { notify('Suppression des commentaires refusée : ' + commentsResult.error.message); return }
+    const likesResult = await supabase.from('dc_likes').delete().eq('post_id', post.id)
+    if (likesResult.error) { notify('Suppression des réactions refusée : ' + likesResult.error.message); return }
+    if (post.media_path) {
+      const bucket = post.media_type === 'video' ? 'dev-connect-videos' : 'dev-connect-photos'
+      const mediaResult = await supabase.storage.from(bucket).remove([post.media_path])
+      if (mediaResult.error) { notify('Média non supprimé : ' + mediaResult.error.message); return }
+    }
+    const result = await supabase.from('dc_posts').delete().eq('id', post.id)
+    if (result.error) { notify('Suppression impossible : ' + result.error.message); return }
+    setAdminPosts(items => items.filter(item => item.id !== post.id))
+    setPosts(items => items.filter(item => item.id !== post.id))
+    notify('Publication supprimée.')
+  }
 
   async function submitAuth() {
     if (!supabase) { notify('La connexion Supabase n’est pas configurée.'); return }
@@ -215,11 +257,19 @@ export default function App() {
         <aside className={`sidebar ${mobileMenu?'sidebar-open':''}`}>
           <div className="profile-mini"><Avatar initials={(profile?.display_name || user.email || 'DC').slice(0,2).toUpperCase()} tone="violet"/><div><strong>{profile?.display_name || user.email}</strong><span>@{profile?.username || 'membre'}</span></div></div>
           <div className="side-label">MENU PRINCIPAL</div>
-          <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label!=='Accueil')notify(label==='Explorer'?'Utilisez la recherche pour trouver des publications.':`${label} sera activé dans une prochaine étape.`)}}><Icon size={19}/><span>{label}</span></button>)}</nav>
+          <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label!=='Accueil')notify(label==='Explorer'?'Utilisez la recherche pour trouver des publications.':`${label} sera activé dans une prochaine étape.`)}}><Icon size={19}/><span>{label}</span></button>)}{isAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
           <div className="side-label topics-label">VOS SUJETS</div><div className="topic-list"><button onClick={()=>setQuery('design')}><i className="topic-dot dot-orange"/> Design</button><button onClick={()=>setQuery('développement')}><i className="topic-dot dot-blue"/> Développement</button><button onClick={()=>setQuery('entrepreneuriat')}><i className="topic-dot dot-purple"/> Entrepreneuriat</button><button onClick={()=>setQuery('inspiration')}><i className="topic-dot dot-green"/> Inspiration</button></div>
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>notify('Modification du profil disponible prochainement.')}><Settings2 size={19}/><span>Paramètres</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
         <main className="feed-column">
+          {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
+            <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion des membres et modération des publications.</p></div></div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:12}}><div className="right-card" style={{padding:18}}><span className="side-label">MEMBRES</span><h2 style={{fontSize:30,margin:"8px 0"}}>{adminProfiles.length}</h2><span style={{fontSize:12,color:"#92847b"}}>Profils chargés (max. 200)</span></div><div className="right-card" style={{padding:18}}><span className="side-label">PUBLICATIONS</span><h2 style={{fontSize:30,margin:"8px 0"}}>{adminPosts.length}</h2><span style={{fontSize:12,color:"#92847b"}}>Publications chargées (max. 200)</span></div></div>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Membres</strong><span>Comptes DEV CONNECT inscrits</span></div></div>{adminLoading ? <p>Chargement…</p> : adminProfiles.length===0 ? <p style={{fontSize:13}}>Aucun profil pour le moment.</p> : adminProfiles.map(member=><div key={member.id} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><Avatar initials={(member.display_name||"DC").slice(0,2).toUpperCase()} tone="mint" small/><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{member.display_name||"Membre"}</strong><div style={{fontSize:11,color:"#92847b"}}>{member.username?"@"+member.username:"Sans identifiant"} · Inscrit le {new Date(member.created_at).toLocaleDateString("fr-FR")}</div></div><span style={{fontSize:10,color:"#92847b"}}>Membre</span></div>)}</section>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des publications</strong><span>Suppression des publications et de leurs médias associés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminPosts.length===0 ? <p style={{fontSize:13}}>Aucune publication à modérer.</p> : adminPosts.map(post=><div key={post.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{post.caption||"Publication avec média"}</strong><div style={{fontSize:11,color:"#92847b"}}>Auteur : {post.user_id.slice(0,8)} · {new Date(post.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>removeAdminPost(post)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Supprimer</button></div>)}</section>
+            <p style={{fontSize:11,color:"#92847b"}}>Les actions sont protégées par les règles d’accès Supabase. Les adresses e-mail et mots de passe ne sont pas exposés ici.</p>
+          </section>
+
           <div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>Le fil des <span>idées.</span></h1><p>Les publications enregistrées dans DEV CONNECT.</p></div><button className="filter-button"><Globe2 size={16}/> Pour vous <span>⌄</span></button></div>
           <section className="composer-card">
             <div className="composer-top"><Avatar initials={(profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="violet"/><textarea id="composer" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Une idée à partager avec la communauté ?" rows={2}/></div>
