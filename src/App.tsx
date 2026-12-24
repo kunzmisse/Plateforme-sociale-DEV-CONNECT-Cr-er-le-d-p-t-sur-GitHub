@@ -37,6 +37,7 @@ export default function App() {
   const [commentsFor, setCommentsFor] = useState<string | null>(null)
   const [comments, setComments] = useState<Record<string, Array<{id:string;body:string;user_id:string}>>>({})
   const [following, setFollowing] = useState<string[]>([])
+  const [suggestions, setSuggestions] = useState<Profile[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
 
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
@@ -89,6 +90,8 @@ export default function App() {
       if (alive) setPosts(built)
       const { data: follows } = await supabase.from('dc_follows').select('followed_id').eq('follower_id', user.id)
       if (alive) setFollowing((follows ?? []).map(x => x.followed_id))
+      const { data: people } = await supabase.from('dc_profiles').select('id,username,display_name,bio,avatar_path').neq('id', user.id).limit(6)
+      if (alive) setSuggestions((people ?? []) as Profile[])
     }
     void load()
     return () => { alive = false }
@@ -236,7 +239,7 @@ export default function App() {
         </main>
         <aside className="right-column">
           <section className="right-card welcome-card"><div className="welcome-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><span>dc.</span><Sparkles className="art-spark" size={20}/></div><div className="welcome-copy"><span className="eyebrow">BIENVENUE DANS LE MOUVEMENT</span><h2>Les idées n’ont pas de limites.</h2><p>Connectez-vous aux personnes qui vous inspirent et faites grandir vos projets.</p><button onClick={()=>notify('Votre compte est connecté à DEV CONNECT.')}>Mon espace <span>→</span></button></div></section>
-          <section className="right-card suggestions-card"><div className="section-heading"><div><strong>Votre compte</strong><span>Session sécurisée</span></div></div><div className="suggestion"><Avatar initials={(profile?.display_name||'DC').slice(0,2).toUpperCase()} tone="violet" small/><div className="suggestion-info"><strong>{profile?.display_name||'Membre'}</strong><span>{user.email}</span></div></div><button className="nav-item" style={{width:'100%'}} onClick={()=>notify('Gestion du profil à venir.')}><Settings2 size={17}/><span>Gérer mon profil</span></button></section>
+          <section className="right-card suggestions-card"><div className="section-heading"><div><strong>À découvrir</strong><span>Des membres de DEV CONNECT</span></div></div>{suggestions.length===0?<p style={{fontSize:11,color:'#92847b'}}>Les nouveaux profils apparaîtront ici.</p>:suggestions.map(person=><div className="suggestion" key={person.id}><Avatar initials={(person.display_name||'DC').slice(0,2).toUpperCase()} tone="mint" small/><div className="suggestion-info"><strong>{person.display_name||'Membre'}</strong><span>{person.username?'@'+person.username:'Nouveau membre'}</span></div><button className={following.includes(person.id)?'follow-button following':'follow-button'} onClick={()=>toggleFollow(person.id)}>{following.includes(person.id)?'✓':<Plus size={16}/>}</button></div>)}</section>
           <section className="right-card trending-card"><div className="section-heading"><div><strong>À découvrir</strong><span>Recherchez des sujets</span></div><Sparkles size={17}/></div>{['design','développement','créativité'].map((tag,i)=><button className="trend" key={tag} onClick={()=>setQuery(tag)}><span className="trend-number">0{i+1}</span><span><strong>#{tag}</strong><small>Voir les publications</small></span><MoreHorizontal size={18}/></button>)}</section>
           <footer className="right-footer"><span>À propos</span><span>Confidentialité</span><span>Règles</span><span>Aide</span><p>© 2026 DEV CONNECT · Fait pour créer ensemble.</p></footer>
         </aside>
