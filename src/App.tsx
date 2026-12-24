@@ -11,7 +11,7 @@ type Profile = { id: string; username: string | null; display_name: string; bio?
 type Post = {
   id: string; user_id: string; caption: string; media_type: 'text' | 'image' | 'video';
   media_path: string | null; created_at: string; profile?: Profile;
-  mediaUrl?: string; likes: number; comments: number; liked: boolean
+  mediaUrl?: string; likes: number; comments: number; liked: boolean; saved: boolean
 }
 
 function Avatar({ initials, tone = 'orange', small = false }: { initials: string; tone?: string; small?: boolean }) {
@@ -27,6 +27,7 @@ export default function App() {
   const [displayName, setDisplayName] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
   const [posts, setPosts] = useState<Post[]>([])
+  const [savedPostIds, setSavedPostIds] = useState<string[]>([])
   const [draft, setDraft] = useState('')
   const [activeNav, setActiveNav] = useState('Accueil')
   const [query, setQuery] = useState('')
@@ -91,11 +92,15 @@ export default function App() {
       const { data: rows, error } = await supabase.from('dc_posts').select('*').order('created_at', { ascending: false }).limit(50)
       if (error) { notify('Impossible de charger le fil : ' + error.message); return }
       const ids = [...new Set((rows ?? []).map(row => row.user_id))]
-      const [{ data: profiles }, { data: likes }, { data: allComments }] = await Promise.all([
+      const [{ data: profiles }, { data: likes }, { data: allComments }, { data: savedRows, error: savedError }] = await Promise.all([
         supabase.from('dc_profiles').select('*').in('id', ids.length ? ids : [user.id]),
         supabase.from('dc_likes').select('post_id,user_id'),
-        supabase.from('dc_comments').select('id,post_id,user_id,body')
+        supabase.from('dc_comments').select('id,post_id,user_id,body'),
+        supabase.from('dc_saved_posts').select('post_id').eq('user_id', user.id)
       ])
+      if (savedError) notify('Chargement des favoris impossible : ' + savedError.message)
+      const savedIds = (savedRows ?? []).map(x => x.post_id)
+      if (alive) setSavedPostIds(savedIds)
       const built: Post[] = await Promise.all((rows ?? []).map(async row => {
         const owner = (profiles ?? []).find(x => x.id === row.user_id) as Profile | undefined
         let mediaUrl: string | undefined
@@ -107,7 +112,7 @@ export default function App() {
         return { ...row, profile: owner, mediaUrl,
           likes: (likes ?? []).filter(x => x.post_id === row.id).length,
           comments: (allComments ?? []).filter(x => x.post_id === row.id).length,
-          liked: (likes ?? []).some(x => x.post_id === row.id && x.user_id === user.id) } as Post
+          liked: (likes ?? []).some(x => x.post_id === row.id && x.user_id === user.id), saved: savedIds.includes(row.id) } as Post
       }))
       if (alive) setPosts(built)
       const { data: follows } = await supabase.from('dc_follows').select('followed_id').eq('follower_id', user.id)
@@ -198,18 +203,21 @@ export default function App() {
     const { data: rows } = await supabase.from('dc_posts').select('*').order('created_at', { ascending: false }).limit(50)
     if (!rows) return
     const ids = [...new Set(rows.map(x => x.user_id))]
-    const [{ data: profiles }, { data: likes }, { data: allComments }] = await Promise.all([
+    const [{ data: profiles }, { data: likes }, { data: allComments }, { data: savedRows }] = await Promise.all([
       supabase.from('dc_profiles').select('*').in('id', ids.length ? ids : [user.id]),
       supabase.from('dc_likes').select('post_id,user_id'),
-      supabase.from('dc_comments').select('id,post_id,user_id,body')
+      supabase.from('dc_comments').select('id,post_id,user_id,body'),
+      supabase.from('dc_saved_posts').select('post_id').eq('user_id', user.id)
     ])
+    const savedIds = (savedRows ?? []).map(x => x.post_id)
+    setSavedPostIds(savedIds)
     const next = await Promise.all(rows.map(async row => {
       const bucket = row.media_type === 'video' ? 'dev-connect-videos' : 'dev-connect-photos'
       const { data: signed } = row.media_path ? await supabase!.storage.from(bucket).createSignedUrl(row.media_path, 3600) : { data: null }
       return { ...row, profile: profiles?.find(x => x.id === row.user_id) as Profile | undefined,
         mediaUrl: signed?.signedUrl, likes: likes?.filter(x => x.post_id === row.id).length ?? 0,
         comments: allComments?.filter(x => x.post_id === row.id).length ?? 0,
-        liked: likes?.some(x => x.post_id === row.id && x.user_id === user.id) ?? false } as Post
+        liked: likes?.some(x => x.post_id === row.id && x.user_id === user.id) ?? false, saved: savedIds.includes(row.id) } as Post
     }))
     setPosts(next)
   }
@@ -221,6 +229,36 @@ export default function App() {
       : await supabase.from('dc_likes').insert({ post_id: post.id, user_id: user.id })
     if (result.error) notify('Action impossible : ' + result.error.message)
     else setPosts(current => current.map(p => p.id === post.id ? { ...p, liked: !post.liked, likes: p.likes + (post.liked ? -1 : 1) } : p))
+  }
+
+  async function toggleSaved(post: Post) {
+    if (!supabase || !user) return
+    const result = post.saved
+      ? await supabase.from('dc_saved_posts').delete().eq('post_id', post.id).eq('user_id', user.id)
+      : await supabase.from('dc_saved_posts').insert({ post_id: post.id, user_id: user.id })
+    if (result.error) { notify('Impossible de modifier les favoris : ' + result.error.message); return }
+    setSavedPostIds(current => post.saved ? current.filter(id => id !== post.id) : [...current, post.id])
+    setPosts(current => current.map(p => p.id === post.id ? { ...p, saved: !post.saved } : p))
+    notify(post.saved ? 'Publication retirée des favoris.' : 'Publication ajoutée aux favoris.')
+  }
+
+  async function sharePost(post: Post) {
+    const shareUrl = new URL(window.location.href)
+    shareUrl.searchParams.set('post', post.id)
+    const shareData = { title: 'DEV CONNECT', text: post.caption || 'Découvre cette publication sur DEV CONNECT.', url: shareUrl.toString() }
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData)
+        notify('Partage prêt.')
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareData.text + ' ' + shareData.url)
+        notify('Lien de partage copié.')
+      } else {
+        window.prompt('Copie ce lien pour le partager :', shareUrl.toString())
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name !== 'AbortError') notify('Partage impossible : ' + error.message)
+    }
   }
 
   async function loadComments(postId: string) {
@@ -403,6 +441,7 @@ export default function App() {
   }, [activeLiveRoom, activeNav])
 
   const filteredPosts = posts.filter(post => `${post.profile?.display_name ?? ''} ${post.caption}`.toLowerCase().includes(query.toLowerCase()))
+  const visiblePosts = activeNav === 'Enregistrés' ? filteredPosts.filter(post => post.saved) : filteredPosts
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Communautés', icon: Users },
@@ -436,7 +475,7 @@ export default function App() {
             <p style={{fontSize:11,color:"#92847b"}}>Les actions sont protégées par les règles d’accès Supabase. Les adresses e-mail et mots de passe ne sont pas exposés ici.</p>
           </section>}
 
-          {(activeNav === 'Accueil' || activeNav === 'Explorer') && <><div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>Le fil des <span>idées.</span></h1><p>Les publications enregistrées dans DEV CONNECT.</p></div><button className="filter-button"><Globe2 size={16}/> Pour vous <span>⌄</span></button></div>
+          {(activeNav === 'Accueil' || activeNav === 'Explorer' || activeNav === 'Enregistrés') && <><div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{activeNav === 'Enregistrés' ? <>Mes <span>favoris.</span></> : <>Le fil des <span>idées.</span></>}</h1><p>{activeNav === 'Enregistrés' ? 'Les publications que tu as sauvegardées.' : 'Les publications enregistrées dans DEV CONNECT.'}</p></div><button className="filter-button"><Globe2 size={16}/> Pour vous <span>⌄</span></button></div>
           <section className="composer-card">
             <div className="composer-top"><Avatar initials={(profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="violet"/><textarea id="composer" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Une idée à partager avec la communauté ?" rows={2}/></div>
             {selectedFile && <p style={{fontSize:11,paddingLeft:54}}>Fichier : {selectedFile.name} <button style={linkStyle} onClick={()=>{setSelectedFile(null);if(fileInput.current)fileInput.current.value=''}}>Retirer</button></p>}
@@ -444,11 +483,11 @@ export default function App() {
             <div className="composer-bottom"><div className="composer-tools"><button onClick={()=>{if(fileInput.current){fileInput.current.accept='image/*';fileInput.current.click()}}}><ImagePlus size={17}/> Photo</button><button onClick={()=>{if(fileInput.current){fileInput.current.accept='video/mp4,video/webm,video/quicktime';fileInput.current.click()}}}><Video size={17}/> Vidéo</button><button onClick={()=>setDraft(v=>v+' #') }><Hash size={17}/> Sujet</button></div><button className="publish-button" onClick={publishPost} disabled={!draft.trim()&&!selectedFile}><Send size={15}/> Publier</button></div>
           </section>
           <div className="feed-tabs"><button className="selected">Publications récentes <i/></button></div>
-          <div className="posts-list">{filteredPosts.length===0?<div className="empty-state">Aucune publication pour le moment. Soyez le premier à partager une idée.</div>:filteredPosts.map(post=><article className="post-card" key={post.id}>
+          <div className="posts-list">{visiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:visiblePosts.map(post=><article className="post-card" key={post.id}>
             <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author"><strong>{post.profile?.display_name || 'Membre DEV CONNECT'}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>notify('Options de modération à venir.')}><MoreHorizontal size={20}/></button></div>
             {post.caption && <p className="post-copy">{post.caption}</p>}
             {post.mediaUrl && (post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Média publié"/> )}
-            <div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18} fill={post.liked?'currentColor':'none'}/> {post.likes}</button><button onClick={()=>commentsFor===post.id?setCommentsFor(null):loadComments(post.id)}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>notify('Le partage externe sera ajouté ensuite.')}><Send size={17}/> Partager</button><button className="save-action" onClick={()=>notify('Les favoris seront ajoutés ensuite.')}><Bookmark size={18}/></button></div>
+            <div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18} fill={post.liked?'currentColor':'none'}/> {post.likes}</button><button onClick={()=>commentsFor===post.id?setCommentsFor(null):loadComments(post.id)}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button><button aria-label={post.saved?'Retirer des favoris':'Ajouter aux favoris'} className={post.saved?'save-action saved':'save-action'} onClick={()=>toggleSaved(post)}><Bookmark size={18} fill={post.saved?'currentColor':'none'}/></button></div>
             {commentsFor===post.id && <div style={{padding:'0 18px 16px'}}>{(comments[post.id]??[]).map(c=><p key={c.id} style={{fontSize:12,margin:'8px 0'}}>{c.body}</p>)}<div style={{display:'flex',gap:8}}><input value={commentDrafts[post.id]??''} onChange={e=>setCommentDrafts(v=>({...v,[post.id]:e.target.value}))} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={()=>addComment(post.id)}>Envoyer</button></div></div>}
           </article>)}</div>
           <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
