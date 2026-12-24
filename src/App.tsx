@@ -44,6 +44,24 @@ export default function App() {
   const isAdmin = user?.app_metadata?.role === 'admin'
   const fileInput = useRef<HTMLInputElement>(null)
 
+  const [peopleDirectory, setPeopleDirectory] = useState<Profile[]>([])
+  const [conversations, setConversations] = useState<Array<{id:string;title:string|null;created_at:string;other?:Profile}>>([])
+  const [activeConversation, setActiveConversation] = useState<string | null>(null)
+  const [directMessages, setDirectMessages] = useState<Array<{id:string;sender_id:string;body:string;created_at:string}>>([])
+  const [messageDraft, setMessageDraft] = useState('')
+  const [communities, setCommunities] = useState<Array<{id:string;name:string;description:string;owner_id:string;members:number;joined:boolean}>>([])
+  const [activeCommunity, setActiveCommunity] = useState<string | null>(null)
+  const [communityPosts, setCommunityPosts] = useState<Array<{id:string;user_id:string;body:string;created_at:string}>>([])
+  const [communityDraft, setCommunityDraft] = useState('')
+  const [newCommunityName, setNewCommunityName] = useState('')
+  const [newCommunityDescription, setNewCommunityDescription] = useState('')
+  const [liveRooms, setLiveRooms] = useState<Array<{id:string;host_id:string;title:string;description:string;created_at:string;status:string}>>([])
+  const [activeLiveRoom, setActiveLiveRoom] = useState<string | null>(null)
+  const [liveMessages, setLiveMessages] = useState<Array<{id:string;user_id:string;body:string;created_at:string}>>([])
+  const [liveDraft, setLiveDraft] = useState('')
+  const [liveTitle, setLiveTitle] = useState('')
+  const [liveDescription, setLiveDescription] = useState('')
+
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
 
   useEffect(() => {
@@ -236,6 +254,154 @@ export default function App() {
     else setFollowing(current => isFollowing ? current.filter(x => x !== profileId) : [...current, profileId])
   }
 
+
+  async function loadDirectory() {
+    if (!supabase || !user) return
+    const { data, error } = await supabase.from('dc_profiles').select('id,username,display_name,bio,avatar_path').neq('id', user.id).order('created_at', { ascending: false }).limit(100)
+    if (error) notify(error.message); else setPeopleDirectory((data ?? []) as Profile[])
+  }
+
+  async function loadConversations() {
+    if (!supabase || !user) return
+    const { data: mine, error } = await supabase.from('dc_conversation_members').select('conversation_id').eq('user_id', user.id)
+    if (error) { notify(error.message); return }
+    const ids = (mine ?? []).map(x => x.conversation_id)
+    if (!ids.length) { setConversations([]); return }
+    const [{ data: convs }, { data: members }] = await Promise.all([
+      supabase.from('dc_conversations').select('id,title,created_at').in('id', ids).order('created_at', { ascending: false }),
+      supabase.from('dc_conversation_members').select('conversation_id,user_id').in('conversation_id', ids)
+    ])
+    const otherIds = [...new Set((members ?? []).filter(x => x.user_id !== user.id).map(x => x.user_id))]
+    const { data: profiles } = otherIds.length ? await supabase.from('dc_profiles').select('id,username,display_name,bio,avatar_path').in('id', otherIds) : { data: [] as Profile[] }
+    setConversations((convs ?? []).map(c => ({ ...c, other: (profiles ?? []).find(p => p.id === (members ?? []).find(m => m.conversation_id === c.id && m.user_id !== user.id)?.user_id) as Profile | undefined })))
+  }
+
+  async function startConversation(person: Profile) {
+    if (!supabase || !user) return
+    const existing = conversations.find(c => c.other?.id === person.id)
+    if (existing) { setActiveConversation(existing.id); await loadDirectMessages(existing.id); return }
+    const { data: conv, error } = await supabase.from('dc_conversations').insert({ created_by: user.id }).select('id,title,created_at').single()
+    if (error || !conv) { notify(error?.message || 'Conversation impossible.'); return }
+    const { error: memberError } = await supabase.from('dc_conversation_members').insert([{ conversation_id: conv.id, user_id: user.id }, { conversation_id: conv.id, user_id: person.id }])
+    if (memberError) { notify(memberError.message); return }
+    setConversations(current => [{ ...conv, other: person }, ...current])
+    setActiveConversation(conv.id)
+    setDirectMessages([])
+  }
+
+  async function loadDirectMessages(conversationId: string) {
+    if (!supabase) return
+    const { data, error } = await supabase.from('dc_messages').select('id,sender_id,body,created_at').eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(200)
+    if (error) notify(error.message); else setDirectMessages(data ?? [])
+  }
+
+  async function sendDirectMessage() {
+    if (!supabase || !user || !activeConversation || !messageDraft.trim()) return
+    const body = messageDraft.trim()
+    const { error } = await supabase.from('dc_messages').insert({ conversation_id: activeConversation, sender_id: user.id, body })
+    if (error) notify(error.message); else { setMessageDraft(''); await loadDirectMessages(activeConversation) }
+  }
+
+  async function loadCommunities() {
+    if (!supabase || !user) return
+    const [{ data, error }, { data: memberships }] = await Promise.all([
+      supabase.from('dc_communities').select('id,name,description,owner_id,created_at').order('created_at', { ascending: false }),
+      supabase.from('dc_community_members').select('community_id').eq('user_id', user.id)
+    ])
+    if (error) { notify(error.message); return }
+    const joined = new Set((memberships ?? []).map(m => m.community_id))
+    const ids = (data ?? []).map(c => c.id)
+    const { data: allMembers } = ids.length ? await supabase.from('dc_community_members').select('community_id').in('community_id', ids) : { data: [] }
+    setCommunities((data ?? []).map(c => ({ ...c, members: (allMembers ?? []).filter(m => m.community_id === c.id).length, joined: joined.has(c.id) })))
+  }
+
+  async function createCommunity() {
+    if (!supabase || !user || newCommunityName.trim().length < 3) { notify('Le nom doit contenir au moins 3 caractères.'); return }
+    const { data, error } = await supabase.from('dc_communities').insert({ owner_id: user.id, name: newCommunityName.trim(), description: newCommunityDescription.trim() }).select('id').single()
+    if (error || !data) { notify(error?.message || 'Création impossible.'); return }
+    const { error: joinError } = await supabase.from('dc_community_members').insert({ community_id: data.id, user_id: user.id })
+    if (joinError) notify(joinError.message)
+    setNewCommunityName(''); setNewCommunityDescription('')
+    await loadCommunities()
+    setActiveCommunity(data.id)
+    await loadCommunityPosts(data.id)
+  }
+
+  async function joinCommunity(communityId: string, joined: boolean) {
+    if (!supabase || !user) return
+    const result = joined
+      ? await supabase.from('dc_community_members').delete().eq('community_id', communityId).eq('user_id', user.id)
+      : await supabase.from('dc_community_members').insert({ community_id: communityId, user_id: user.id })
+    if (result.error) notify(result.error.message)
+    else { await loadCommunities(); if (!joined) { setActiveCommunity(communityId); await loadCommunityPosts(communityId) } else if (activeCommunity === communityId) setActiveCommunity(null) }
+  }
+
+  async function loadCommunityPosts(communityId: string) {
+    if (!supabase) return
+    const { data, error } = await supabase.from('dc_community_posts').select('id,user_id,body,created_at').eq('community_id', communityId).order('created_at', { ascending: true }).limit(100)
+    if (error) notify(error.message); else setCommunityPosts(data ?? [])
+  }
+
+  async function sendCommunityPost() {
+    if (!supabase || !user || !activeCommunity || !communityDraft.trim()) return
+    const { error } = await supabase.from('dc_community_posts').insert({ community_id: activeCommunity, user_id: user.id, body: communityDraft.trim() })
+    if (error) notify(error.message); else { setCommunityDraft(''); await loadCommunityPosts(activeCommunity) }
+  }
+
+  async function loadLiveRooms() {
+    if (!supabase) return
+    const { data, error } = await supabase.from('dc_live_rooms').select('id,host_id,title,description,created_at,status').eq('status', 'live').order('created_at', { ascending: false })
+    if (error) notify(error.message); else setLiveRooms(data ?? [])
+  }
+
+  async function startLiveRoom() {
+    if (!supabase || !user || liveTitle.trim().length < 3) { notify('Donne un titre de 3 caractères minimum à ton direct.'); return }
+    const { data, error } = await supabase.from('dc_live_rooms').insert({ host_id: user.id, title: liveTitle.trim(), description: liveDescription.trim() }).select('id').single()
+    if (error || !data) { notify(error?.message || 'Impossible de créer le direct.'); return }
+    setLiveTitle(''); setLiveDescription(''); setActiveLiveRoom(data.id)
+    await loadLiveRooms(); await loadLiveMessages(data.id)
+    notify('Salle de direct créée. Le chat est disponible.')
+  }
+
+  async function loadLiveMessages(roomId: string) {
+    if (!supabase) return
+    const { data, error } = await supabase.from('dc_live_messages').select('id,user_id,body,created_at').eq('room_id', roomId).order('created_at', { ascending: true }).limit(100)
+    if (error) notify(error.message); else setLiveMessages(data ?? [])
+  }
+
+  async function sendLiveMessage() {
+    if (!supabase || !user || !activeLiveRoom || !liveDraft.trim()) return
+    const { error } = await supabase.from('dc_live_messages').insert({ room_id: activeLiveRoom, user_id: user.id, body: liveDraft.trim() })
+    if (error) notify(error.message); else { setLiveDraft(''); await loadLiveMessages(activeLiveRoom) }
+  }
+
+  async function endLiveRoom(roomId: string) {
+    if (!supabase || !user) return
+    const { error } = await supabase.from('dc_live_rooms').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', roomId).eq('host_id', user.id)
+    if (error) notify(error.message); else { setActiveLiveRoom(null); await loadLiveRooms(); notify('Direct terminé.') }
+  }
+
+  useEffect(() => {
+    if (!user) return
+    if (activeNav === 'Messages') { void loadDirectory(); void loadConversations() }
+    if (activeNav === 'Communautés') void loadCommunities()
+    if (activeNav === 'En direct') void loadLiveRooms()
+  }, [activeNav, user])
+
+  useEffect(() => {
+    if (!activeConversation || activeNav !== 'Messages') return
+    void loadDirectMessages(activeConversation)
+    const timer = window.setInterval(() => { void loadDirectMessages(activeConversation) }, 4000)
+    return () => window.clearInterval(timer)
+  }, [activeConversation, activeNav])
+
+  useEffect(() => {
+    if (!activeLiveRoom || activeNav !== 'En direct') return
+    void loadLiveMessages(activeLiveRoom)
+    const timer = window.setInterval(() => { void loadLiveMessages(activeLiveRoom) }, 3000)
+    return () => window.clearInterval(timer)
+  }, [activeLiveRoom, activeNav])
+
   const filteredPosts = posts.filter(post => `${post.profile?.display_name ?? ''} ${post.caption}`.toLowerCase().includes(query.toLowerCase()))
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
@@ -257,7 +423,7 @@ export default function App() {
         <aside className={`sidebar ${mobileMenu?'sidebar-open':''}`}>
           <div className="profile-mini"><Avatar initials={(profile?.display_name || user.email || 'DC').slice(0,2).toUpperCase()} tone="violet"/><div><strong>{profile?.display_name || user.email}</strong><span>@{profile?.username || 'membre'}</span></div></div>
           <div className="side-label">MENU PRINCIPAL</div>
-          <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label!=='Accueil')notify(label==='Explorer'?'Utilisez la recherche pour trouver des publications.':`${label} sera activé dans une prochaine étape.`)}}><Icon size={19}/><span>{label}</span></button>)}{isAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
+          <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label==='Explorer') { void refreshFeed(); }}}><Icon size={19}/><span>{label}</span></button>)}{isAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
           <div className="side-label topics-label">VOS SUJETS</div><div className="topic-list"><button onClick={()=>setQuery('design')}><i className="topic-dot dot-orange"/> Design</button><button onClick={()=>setQuery('développement')}><i className="topic-dot dot-blue"/> Développement</button><button onClick={()=>setQuery('entrepreneuriat')}><i className="topic-dot dot-purple"/> Entrepreneuriat</button><button onClick={()=>setQuery('inspiration')}><i className="topic-dot dot-green"/> Inspiration</button></div>
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>notify('Modification du profil disponible prochainement.')}><Settings2 size={19}/><span>Paramètres</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
@@ -270,7 +436,7 @@ export default function App() {
             <p style={{fontSize:11,color:"#92847b"}}>Les actions sont protégées par les règles d’accès Supabase. Les adresses e-mail et mots de passe ne sont pas exposés ici.</p>
           </section>}
 
-          <div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>Le fil des <span>idées.</span></h1><p>Les publications enregistrées dans DEV CONNECT.</p></div><button className="filter-button"><Globe2 size={16}/> Pour vous <span>⌄</span></button></div>
+          {(activeNav === 'Accueil' || activeNav === 'Explorer') && <><div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>Le fil des <span>idées.</span></h1><p>Les publications enregistrées dans DEV CONNECT.</p></div><button className="filter-button"><Globe2 size={16}/> Pour vous <span>⌄</span></button></div>
           <section className="composer-card">
             <div className="composer-top"><Avatar initials={(profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="violet"/><textarea id="composer" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Une idée à partager avec la communauté ?" rows={2}/></div>
             {selectedFile && <p style={{fontSize:11,paddingLeft:54}}>Fichier : {selectedFile.name} <button style={linkStyle} onClick={()=>{setSelectedFile(null);if(fileInput.current)fileInput.current.value=''}}>Retirer</button></p>}
@@ -285,7 +451,10 @@ export default function App() {
             <div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18} fill={post.liked?'currentColor':'none'}/> {post.likes}</button><button onClick={()=>commentsFor===post.id?setCommentsFor(null):loadComments(post.id)}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>notify('Le partage externe sera ajouté ensuite.')}><Send size={17}/> Partager</button><button className="save-action" onClick={()=>notify('Les favoris seront ajoutés ensuite.')}><Bookmark size={18}/></button></div>
             {commentsFor===post.id && <div style={{padding:'0 18px 16px'}}>{(comments[post.id]??[]).map(c=><p key={c.id} style={{fontSize:12,margin:'8px 0'}}>{c.body}</p>)}<div style={{display:'flex',gap:8}}><input value={commentDrafts[post.id]??''} onChange={e=>setCommentDrafts(v=>({...v,[post.id]:e.target.value}))} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={()=>addComment(post.id)}>Envoyer</button></div></div>}
           </article>)}</div>
-          <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div>
+          <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
+          {activeNav === 'Messages' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="welcome-row"><div><div className="eyebrow">MESSAGERIE PRIVÉE</div><h1>Messages <span>directs.</span></h1><p>Tu peux contacter tous les membres, même sans abonnement réciproque.</p></div></div><div style={{display:'grid',gridTemplateColumns:'minmax(190px,0.8fr) minmax(0,1.4fr)',gap:16}}><div><strong>Membres</strong>{peopleDirectory.map(p=><div key={p.id} style={{display:'flex',gap:8,alignItems:'center',padding:'10px 0',borderBottom:'1px solid #eee'}}><div style={{flex:1,fontSize:13}}>{p.display_name}<small style={{display:'block',color:'#92847b'}}>@{p.username||'membre'}</small></div><button className="follow-button" onClick={()=>startConversation(p)}>Écrire</button></div>)}<strong style={{display:'block',marginTop:16}}>Conversations</strong>{conversations.map(c=><button key={c.id} className="nav-item" style={{width:'100%'}} onClick={()=>setActiveConversation(c.id)}>{c.other?.display_name||'Conversation'}</button>)}</div><div style={{border:'1px solid #eee',borderRadius:12,padding:12,minHeight:300,display:'flex',flexDirection:'column'}}><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Choisis un membre'}</strong><div style={{flex:1,maxHeight:360,overflowY:'auto',padding:'12px 0'}}>{directMessages.map(m=><div key={m.id} style={{textAlign:m.sender_id===user.id?'right':'left',margin:'8px 0'}}><span style={{display:'inline-block',background:m.sender_id===user.id?'#fce9dc':'#f2f1ef',padding:'9px 12px',borderRadius:12,maxWidth:'85%',fontSize:13}}>{m.body}</span></div>)}</div>{activeConversation&&<div style={{display:'flex',gap:8}}><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendDirectMessage()}} placeholder="Ton message…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendDirectMessage}>Envoyer</button></div>}</div></div></section>}
+          {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div style={{display:'grid',gap:8,margin:'16px 0'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><p key={p.id} style={{fontSize:13,padding:8,background:'#faf7f4',borderRadius:8}}>{p.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div></div>}</section>}
+          {activeNav === 'En direct' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">LIVE DEV CONNECT</div><h1>En direct <span>ensemble.</span></h1><p style={{fontSize:13,color:'#92847b'}}>Crée une salle, échange dans le chat et rejoins les directs en cours.</p><div style={{display:'grid',gap:8,margin:'16px 0'}}><input value={liveTitle} onChange={e=>setLiveTitle(e.target.value)} placeholder="Titre de ton direct" style={fieldStyle}/><input value={liveDescription} onChange={e=>setLiveDescription(e.target.value)} placeholder="Description (facultatif)" style={fieldStyle}/><button className="publish-button" onClick={startLiveRoom}>Démarrer un direct</button></div><p style={{fontSize:12,color:'#9a6a37'}}>Le salon et le chat sont activés. La vidéo/audio en temps réel nécessite encore un fournisseur de streaming et ses clés de connexion.</p>{liveRooms.map(r=><div key={r.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,margin:'10px 0'}}><strong>{r.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{r.description}</p><button className="follow-button" onClick={()=>{setActiveLiveRoom(r.id);void loadLiveMessages(r.id)}}>Rejoindre le salon</button>{r.host_id===user.id&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>endLiveRoom(r.id)}>Terminer</button>}</div>)}{activeLiveRoom&&<div style={{borderTop:'1px solid #eee',paddingTop:14,marginTop:14}}><strong>Chat du direct</strong><div style={{maxHeight:240,overflowY:'auto'}}>{liveMessages.map(m=><p key={m.id} style={{fontSize:13}}>{m.user_id===user.id?'Moi': 'Membre'} : {m.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={liveDraft} onChange={e=>setLiveDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendLiveMessage()}} placeholder="Écrire dans le chat…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendLiveMessage}>Envoyer</button></div></div>}</section>}
         </main>
         <aside className="right-column">
           <section className="right-card welcome-card"><div className="welcome-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><span>dc.</span><Sparkles className="art-spark" size={20}/></div><div className="welcome-copy"><span className="eyebrow">BIENVENUE DANS LE MOUVEMENT</span><h2>Les idées n’ont pas de limites.</h2><p>Connectez-vous aux personnes qui vous inspirent et faites grandir vos projets.</p><button onClick={()=>notify('Votre compte est connecté à DEV CONNECT.')}>Mon espace <span>→</span></button></div></section>
