@@ -48,7 +48,7 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
       if(!alive)return
       const currentProfile=(p.data as Profile|null)??(isOwn?ownProfile:null)
       setProfile(currentProfile)
-      if(isOwn){const {data:style}=await supabase.from('dc_profile_customizations').select('banner_url,accent_color,profile_link').eq('user_id',userId).maybeSingle();if(alive&&style)setProfileStyle({banner_url:style.banner_url??'',accent_color:style.accent_color??'#ff812e',profile_link:style.profile_link??''})}
+      const {data:style}=await supabase.from('dc_profile_customizations').select('banner_url,accent_color,profile_link').eq('user_id',profileId).maybeSingle();if(alive)setProfileStyle({banner_url:style?.banner_url??'',accent_color:style?.accent_color??'#ff812e',profile_link:style?.profile_link??''})
       setIsFollowing(!!followState.data)
       const rows=postRows.data??[]
       const ids=rows.map(x=>x.id)
@@ -175,7 +175,7 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
     <div className="dc-profile-toolbar"><button className="follow-button" onClick={()=>onNavigate('Accueil')}><ArrowLeft size={16}/> Retour</button><span>PROFIL DEV CONNECT</span>{isOwn&&<button className="follow-button" onClick={onEdit}><Settings2 size={15}/> Modifier</button>}</div>
     <header className="dc-profile-hero" style={{borderRadius:14,background:profileStyle.banner_url?`linear-gradient(90deg,#ffffffed,#ffffffc9),url(${profileStyle.banner_url}) center/cover`:undefined}}>
       <div className="dc-profile-avatar">{(profile?.display_name||'DC').slice(0,2).toUpperCase()}</div>
-      <div className="dc-profile-identity"><h1 style={{color:profileStyle.accent_color}}>{profile?.display_name||'Profil membre'} {verified&&<span className="verified-badge">✓</span>}</h1><p>@{profile?.username||'membre'}</p>{profile?.bio&&<div className="dc-profile-bio">{profile.bio}</div>}
+      <div className="dc-profile-identity"><h1 style={{color:profileStyle.accent_color}}>{profile?.display_name||'Profil membre'} {verified&&<span className="verified-badge">✓</span>}</h1><p>@{profile?.username||'membre'}</p>{profile?.bio&&<div className="dc-profile-bio">{profile.bio}</div>}{profileStyle.profile_link&&/^https?:\/\//i.test(profileStyle.profile_link)&&<a className="dc-profile-public-link" href={profileStyle.profile_link} target="_blank" rel="noreferrer">Lien public ↗</a>}
         <div className="dc-profile-stats">
           <div><strong>{counts.posts}</strong><span>Publications</span></div>
           <div><strong>{counts.followers}</strong><span>Abonnés</span></div>
