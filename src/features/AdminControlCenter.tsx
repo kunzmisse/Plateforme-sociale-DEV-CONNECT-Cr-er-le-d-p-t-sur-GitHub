@@ -49,7 +49,8 @@ export default function AdminControlCenter({userId,permissions,superAdmin,onNoti
  const [backupNote,setBackupNote]=useState('')
  const [backupStatus,setBackupStatus]=useState('verified')
  const [replies,setReplies]=useState<Record<string,string>>({})
- const can=(p:string)=>superAdmin||permissions.includes(p)
+ const implied:Record<string,string[]>={ 'security.view':['sanctions.manage'],'reports.view':['reports.manage'],'support.view':['support.manage'],'settings.view':['settings.manage'],'communities.view':['communities.manage'],'backups.view':['backups.manage'],'tasks.view':['tasks.manage'],'members.view':['members.manage'] }
+ const can=(p:string)=>superAdmin||permissions.includes(p)||(implied[p]||[]).some(x=>permissions.includes(x))
  const refresh=useCallback(async()=>{
   if(!supabase)return
   const jobs:Record<string,any>={}
