@@ -1846,7 +1846,7 @@ export default function App() {
             <div className="message-avatar message-avatar-large">{(conversations.find(c=>c.id===activeConversation)?.other?.display_name||'M').slice(0,1).toUpperCase()}</div>
             <div><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Conversation'}</strong><small>{onlineUserIds.includes(conversations.find(c=>c.id===activeConversation)?.other?.id||'')?'En ligne':'Messagerie privée'}</small></div>
           </div>
-          {conversations.find(c=>c.id===activeConversation)?.request_status==='accepted'&&<div style={{display:'flex',gap:7,alignItems:'center'}}><button className="follow-button" title="Appel audio" aria-label="Appel audio" onClick={()=>void startPrivateCall('audio')} disabled={!!privateCall}>☎ Audio</button><button className="follow-button" title="Appel vidéo" aria-label="Appel vidéo" onClick={()=>void startPrivateCall('video')} disabled={!!privateCall}>▣ Vidéo</button></div>}
+          {conversations.find(c=>c.id===activeConversation)?.request_status==='accepted'&&<div className="chat-call-actions"><button className="follow-button chat-call-button" title="Appel audio" aria-label="Appel audio" onClick={()=>void startPrivateCall('audio')} disabled={!!privateCall}><span aria-hidden="true">☎</span><span>Audio</span></button><button className="follow-button chat-call-button" title="Appel vidéo" aria-label="Appel vidéo" onClick={()=>void startPrivateCall('video')} disabled={!!privateCall}><span aria-hidden="true">▣</span><span>Vidéo</span></button></div>}
           <details className="chat-settings">
             <summary aria-label="Paramètres de discussion">⚙ Paramètres</summary>
             <div className="chat-settings-grid">
@@ -1861,13 +1861,13 @@ export default function App() {
           </details>
         </header>
 
-        {conversations.find(c=>c.id===activeConversation)?.request_status==='pending'&&conversations.find(c=>c.id===activeConversation)?.requested_by!==user.id&&<div className="message-request-banner"><div><strong>Demande de conversation</strong><p>Cette personne souhaite discuter avec toi. Accepte sa demande pour pouvoir répondre.</p></div><div><button className="publish-button" onClick={()=>void respondToConversation(activeConversation,'accepted')}>Accepter</button><button className="follow-button" onClick={()=>void respondToConversation(activeConversation,'rejected')}>Refuser</button></div></div>}
-        {conversations.find(c=>c.id===activeConversation)?.request_status==='pending'&&conversations.find(c=>c.id===activeConversation)?.requested_by===user.id&&directMessages.length>0&&<div className="message-request-info">Demande envoyée. Tu pourras discuter dès son acceptation.</div>}
+        {conversations.find(c=>c.id===activeConversation)?.request_status==='pending'&&conversations.find(c=>c.id===activeConversation)?.requested_by!==user.id&&<div className="message-request-banner"><div><strong>Demande de conversation</strong><p>Cette personne souhaite discuter avec toi. Accepte sa demande pour lui répondre.</p></div><div><button className="publish-button" onClick={()=>void respondToConversation(activeConversation,'accepted')}>Accepter</button><button className="follow-button" onClick={()=>void respondToConversation(activeConversation,'rejected')}>Refuser</button></div></div>}
+        {conversations.find(c=>c.id===activeConversation)?.request_status==='pending'&&conversations.find(c=>c.id===activeConversation)?.requested_by===user.id&&directMessages.length>0&&<div className="message-request-info">Demande envoyée. Tu pourras discuter dès que la demande sera acceptée.</div>}
         {conversations.find(c=>c.id===activeConversation)?.request_status==='rejected'&&<div className="message-request-info">Cette demande de conversation a été refusée.</div>}
 
         {replyingTo&&<div className="dc-replying-banner"><span>Réponse à : {replyingTo.body.slice(0,100)}</span><button className="follow-button" onClick={()=>setReplyingTo(null)}>Annuler</button></div>}
         <div className="messages-thread" aria-live="polite">
-          {directMessages.length===0&&<div className="messages-thread-empty"><span>✉</span><strong>Votre conversation commence ici</strong><small>Envoie un message pour démarrer l'échange.</small></div>}
+          {directMessages.length===0&&<div className="messages-thread-empty"><span>✉</span><strong>Votre conversation commence ici</strong><small>Envoie un message pour démarrer l’échange.</small></div>}
           {directMessages.map(m=><div key={m.id} className={`message-bubble-row ${m.sender_id===user.id?'mine':'theirs'}`}>
             <div className="message-bubble" style={{fontSize:chatSettings.font_size==='petit'?11:chatSettings.font_size==='grand'?16:13}}>
               {m.mediaUrl?(m.mediaKind==='image'?(chatSettings.media_preview?<img src={m.mediaUrl} alt="Image partagée"/>:<span>Média image</span>):(chatSettings.media_preview?<audio src={m.mediaUrl} controls/>:<span>Note vocale</span>)):m.body}
