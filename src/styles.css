@@ -200,3 +200,28 @@
  .message-request-banner>div:last-child{width:100%}
  .message-request-banner button{flex:1}
 }
+
+
+/* Conversation opens as a dedicated WhatsApp-like screen */
+.messages-page:has(.messages-chat-header) .messages-page-header{display:none}
+.messages-page:has(.messages-chat-header) .messages-workspace{display:block;padding-top:0}
+.messages-page:has(.messages-chat-header) .messages-sidebar{display:none}
+.messages-page:has(.messages-chat-header) .messages-chat-panel{width:100%;min-height:calc(100dvh - 190px);height:calc(100dvh - 190px);max-height:none;border-radius:14px;box-shadow:none}
+.messages-back-button{display:flex;align-items:center;gap:6px;flex:0 0 auto;border:0;background:transparent;color:#c56b30;font-size:26px;line-height:1;cursor:pointer;padding:7px 10px 7px 0}
+.messages-back-button span{font-size:12px;font-weight:700}
+.messages-page:has(.messages-chat-header) .messages-chat-header{min-height:72px;padding:12px 18px}
+.messages-page:has(.messages-chat-header) .messages-thread{padding:24px clamp(16px,5vw,70px)}
+.messages-page:has(.messages-chat-header) .message-bubble{font-size:14px;padding:11px 15px}
+.messages-page:has(.messages-chat-header) .messages-composer{padding:14px clamp(12px,4vw,48px)}
+@media(max-width:680px){
+ .messages-page:has(.messages-chat-header){padding:0!important;margin:0!important;border:0!important;border-radius:0!important;min-height:calc(100dvh - 120px)}
+ .messages-page:has(.messages-chat-header) .messages-chat-panel{height:calc(100dvh - 128px);min-height:calc(100dvh - 128px);border-radius:0;border-left:0;border-right:0}
+ .messages-page:has(.messages-chat-header) .messages-chat-header{gap:7px;padding:10px 11px}
+ .messages-page:has(.messages-chat-header) .messages-chat-person{flex:1}
+ .messages-page:has(.messages-chat-header) .messages-chat-person strong{font-size:13px}
+ .messages-page:has(.messages-chat-header) .messages-chat-person small{font-size:10px}
+ .messages-page:has(.messages-chat-header) .chat-settings summary{font-size:0;padding:9px}
+ .messages-page:has(.messages-chat-header) .chat-settings summary:before{content:'⚙';font-size:17px}
+ .messages-page:has(.messages-chat-header) .messages-thread{padding:14px 12px}
+ .messages-page:has(.messages-chat-header) .messages-composer{padding:9px 8px;padding-bottom:max(9px,env(safe-area-inset-bottom))}
+}
