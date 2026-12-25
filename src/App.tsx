@@ -86,6 +86,7 @@ export default function App() {
   const [liveTitle, setLiveTitle] = useState('')
   const [liveDescription, setLiveDescription] = useState('')
   const [liveParticipants, setLiveParticipants] = useState<Array<{room_id:string;user_id:string;joined_at:string}>>([])
+  const [liveParticipantProfiles, setLiveParticipantProfiles] = useState<Record<string,Profile>>({})
   const [localLiveStream, setLocalLiveStream] = useState<MediaStream | null>(null)
   const [remoteLiveStreams, setRemoteLiveStreams] = useState<Record<string,MediaStream>>({})
   const [liveMediaError, setLiveMediaError] = useState('')
@@ -557,6 +558,11 @@ export default function App() {
     const { data, error } = await supabase.from('dc_live_participants').select('room_id,user_id,joined_at').eq('room_id', roomId).order('joined_at')
     if (error) { setLiveMediaError('Impossible de charger les participants : ' + error.message); return [] }
     setLiveParticipants(data ?? [])
+    const ids = (data ?? []).map(row => row.user_id)
+    if (ids.length) {
+      const { data: profiles } = await supabase.from('dc_profiles').select('id,username,display_name,bio,avatar_path').in('id', ids)
+      setLiveParticipantProfiles(Object.fromEntries((profiles ?? []).map(p => [p.id, p as Profile])))
+    } else setLiveParticipantProfiles({})
     return data ?? []
   }
 
@@ -883,7 +889,7 @@ export default function App() {
                 <div className="live-participant-card"><div className="live-profile-avatar">{(profile?.display_name||'MO').slice(0,2).toUpperCase()}</div><strong>{profile?.display_name||'Moi'}</strong><span>{liveMuted?'Micro coupé':'Micro actif'}</span></div>
                 {Object.entries(remoteLiveStreams).map(([participantId,stream])=><div className="live-participant-card" key={participantId}>
                   <audio autoPlay playsInline ref={el=>{if(el&&el.srcObject!==stream){el.srcObject=stream;void el.play().catch(()=>setLiveMediaError('Clique dans la page pour autoriser la lecture audio.'))}}} />
-                  <div className="live-profile-avatar"><Users size={22}/></div><strong>Participant</strong><span>Connecté · {participantId.slice(0,6)}</span>
+                  <div className="live-profile-avatar">{(liveParticipantProfiles[participantId]?.display_name||'DC').slice(0,2).toUpperCase()}</div><strong>{liveParticipantProfiles[participantId]?.display_name||'Participant'}</strong><span>Connecté</span>
                 </div>)}
               </div>
               <strong style={{display:'block',marginTop:16}}>Chat du LIVE</strong>
