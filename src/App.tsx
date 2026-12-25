@@ -85,6 +85,15 @@ export default function App() {
   const [liveDraft, setLiveDraft] = useState('')
   const [liveTitle, setLiveTitle] = useState('')
   const [liveDescription, setLiveDescription] = useState('')
+  const [liveParticipants, setLiveParticipants] = useState<Array<{room_id:string;user_id:string;joined_at:string}>>([])
+  const [localLiveStream, setLocalLiveStream] = useState<MediaStream | null>(null)
+  const [remoteLiveStreams, setRemoteLiveStreams] = useState<Record<string,MediaStream>>({})
+  const [liveMediaError, setLiveMediaError] = useState('')
+  const [liveMuted, setLiveMuted] = useState(false)
+  const [liveCameraOn, setLiveCameraOn] = useState(true)
+  const peerConnections = useRef<Map<string,RTCPeerConnection>>(new Map())
+  const localLiveStreamRef = useRef<MediaStream | null>(null)
+  const liveChannel = useRef<any>(null)
 
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
 
@@ -517,13 +526,165 @@ export default function App() {
     if (error) notify(error.message); else setLiveRooms(data ?? [])
   }
 
+  async function loadLiveParticipants(roomId: string) {
+    if (!supabase) return []
+    const { data, error } = await supabase.from('dc_live_participants').select('room_id,user_id,joined_at').eq('room_id', roomId).order('joined_at')
+    if (error) { setLiveMediaError('Impossible de charger les participants : ' + error.message); return [] }
+    setLiveParticipants(data ?? [])
+    return data ?? []
+  }
+
+  async function sendLiveSignal(roomId: string, recipientId: string, signalType: 'offer'|'answer'|'ice', payload: unknown) {
+    if (!supabase || !user) return
+    const { error } = await supabase.from('dc_live_signals').insert({
+      room_id: roomId, sender_id: user.id, recipient_id: recipientId, signal_type: signalType, payload
+    })
+    if (error) setLiveMediaError('Signal vidéo non transmis : ' + error.message)
+  }
+
+  function getLivePeer(roomId: string, remoteId: string) {
+    const existing = peerConnections.current.get(remoteId)
+    if (existing) return existing
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
+    localLiveStreamRef.current?.getTracks().forEach(track => pc.addTrack(track, localLiveStreamRef.current!))
+    pc.onicecandidate = event => {
+      if (event.candidate) void sendLiveSignal(roomId, remoteId, 'ice', event.candidate.toJSON())
+    }
+    pc.ontrack = event => {
+      const stream = event.streams[0]
+      if (stream) setRemoteLiveStreams(current => ({ ...current, [remoteId]: stream }))
+    }
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') {
+        setLiveMediaError('La connexion vidéo avec un participant a échoué. Son réseau peut nécessiter un serveur relais.')
+      }
+    }
+    peerConnections.current.set(remoteId, pc)
+    return pc
+  }
+
+  async function handleLiveSignal(signal: {room_id:string;sender_id:string;recipient_id:string;signal_type:'offer'|'answer'|'ice';payload:any}) {
+    if (!user || signal.recipient_id !== user.id) return
+    const pc = getLivePeer(signal.room_id, signal.sender_id)
+    try {
+      if (signal.signal_type === 'offer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(signal.payload))
+        const answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+        await sendLiveSignal(signal.room_id, signal.sender_id, 'answer', answer)
+      } else if (signal.signal_type === 'answer') {
+        if (pc.signalingState === 'have-local-offer') await pc.setRemoteDescription(new RTCSessionDescription(signal.payload))
+      } else if (signal.signal_type === 'ice') {
+        await pc.addIceCandidate(new RTCIceCandidate(signal.payload))
+      }
+    } catch (error) {
+      setLiveMediaError('Connexion vidéo impossible : ' + (error instanceof Error ? error.message : 'erreur inconnue'))
+    }
+  }
+
+  async function connectLiveRoom(roomId: string) {
+    if (!supabase || !user) return false
+    if (activeLiveRoom && activeLiveRoom !== roomId) {
+      notify('Quitte d’abord ton LIVE actuel.')
+      return false
+    }
+    setLiveMediaError('')
+    let stream: MediaStream
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('La caméra nécessite un navigateur compatible et une connexion HTTPS.')
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Autorisation caméra/micro refusée.'
+      setLiveMediaError(message)
+      notify('Caméra/micro indisponibles : ' + message)
+      return false
+    }
+
+    const { error: joinError } = await supabase.rpc('dc_join_live_room', { p_room_id: roomId })
+    if (joinError) {
+      stream.getTracks().forEach(track => track.stop())
+      setLiveMediaError(joinError.message)
+      notify('Impossible de rejoindre le LIVE : ' + joinError.message)
+      return false
+    }
+
+    localLiveStreamRef.current = stream
+    setLocalLiveStream(stream)
+    setLiveMuted(false)
+    setLiveCameraOn(true)
+    setActiveLiveRoom(roomId)
+    await loadLiveMessages(roomId)
+
+    const channel = supabase.channel('dc-live-' + roomId + '-' + user.id)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'dc_live_signals', filter: 'room_id=eq.' + roomId }, payload => {
+        void handleLiveSignal(payload.new as any)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dc_live_participants', filter: 'room_id=eq.' + roomId }, payload => {
+        if (payload.eventType === 'DELETE') {
+          const removed = (payload.old as any).user_id as string | undefined
+          if (removed && removed !== user.id) {
+            peerConnections.current.get(removed)?.close()
+            peerConnections.current.delete(removed)
+            setRemoteLiveStreams(current => { const next = { ...current }; delete next[removed]; return next })
+          }
+        }
+        void loadLiveParticipants(roomId)
+      })
+      .subscribe(status => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setLiveMediaError('La signalisation temps réel est indisponible. Réessaie de rejoindre le LIVE.')
+        }
+      })
+    liveChannel.current = channel
+
+    const participants = await loadLiveParticipants(roomId)
+    for (const participant of participants) {
+      if (participant.user_id === user.id) continue
+      const pc = getLivePeer(roomId, participant.user_id)
+      try {
+        const offer = await pc.createOffer()
+        await pc.setLocalDescription(offer)
+        await sendLiveSignal(roomId, participant.user_id, 'offer', offer)
+      } catch (error) {
+        setLiveMediaError('Impossible de démarrer la connexion vidéo : ' + (error instanceof Error ? error.message : 'erreur inconnue'))
+      }
+    }
+    await loadLiveRooms()
+    return true
+  }
+
+  async function leaveLiveRoom(roomId: string) {
+    if (!supabase) return
+    if (liveChannel.current) {
+      await supabase.removeChannel(liveChannel.current)
+      liveChannel.current = null
+    }
+    await supabase.rpc('dc_leave_live_room', { p_room_id: roomId })
+    peerConnections.current.forEach(pc => pc.close())
+    peerConnections.current.clear()
+    localLiveStreamRef.current?.getTracks().forEach(track => track.stop())
+    localLiveStreamRef.current = null
+    setLocalLiveStream(null)
+    setRemoteLiveStreams({})
+    setLiveParticipants([])
+    setActiveLiveRoom(null)
+    setLiveMessages([])
+    await loadLiveRooms()
+  }
+
   async function startLiveRoom() {
     if (!supabase || !user || liveTitle.trim().length < 3) { notify('Donne un titre de 3 caractères minimum à ton direct.'); return }
+    if (activeLiveRoom) { notify('Tu es déjà dans un LIVE.'); return }
     const { data, error } = await supabase.from('dc_live_rooms').insert({ host_id: user.id, title: liveTitle.trim(), description: liveDescription.trim() }).select('id').single()
     if (error || !data) { notify(error?.message || 'Impossible de créer le direct.'); return }
-    setLiveTitle(''); setLiveDescription(''); setActiveLiveRoom(data.id)
-    await loadLiveRooms(); await loadLiveMessages(data.id)
-    notify('Salle de direct créée. Le chat est disponible.')
+    const connected = await connectLiveRoom(data.id)
+    if (!connected) {
+      await supabase.from('dc_live_rooms').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', data.id).eq('host_id', user.id)
+      await loadLiveRooms()
+      return
+    }
+    setLiveTitle(''); setLiveDescription('')
+    notify('LIVE vidéo lancé. Tu peux accueillir jusqu’à 4 autres personnes.')
   }
 
   async function loadLiveMessages(roomId: string) {
@@ -541,7 +702,21 @@ export default function App() {
   async function endLiveRoom(roomId: string) {
     if (!supabase || !user) return
     const { error } = await supabase.from('dc_live_rooms').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', roomId).eq('host_id', user.id)
-    if (error) notify(error.message); else { setActiveLiveRoom(null); await loadLiveRooms(); notify('Direct terminé.') }
+    if (error) { notify(error.message); return }
+    await leaveLiveRoom(roomId)
+    notify('Direct terminé.')
+  }
+
+  function toggleLiveMicrophone() {
+    const next = !liveMuted
+    localLiveStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next })
+    setLiveMuted(next)
+  }
+
+  function toggleLiveCamera() {
+    const next = !liveCameraOn
+    localLiveStreamRef.current?.getVideoTracks().forEach(track => { track.enabled = next })
+    setLiveCameraOn(next)
   }
 
   useEffect(() => {
@@ -557,6 +732,12 @@ export default function App() {
     const timer = window.setInterval(() => { void loadDirectMessages(activeConversation) }, 4000)
     return () => window.clearInterval(timer)
   }, [activeConversation, activeNav])
+
+  useEffect(() => () => {
+    localLiveStreamRef.current?.getTracks().forEach(track => track.stop())
+    peerConnections.current.forEach(pc => pc.close())
+    if (liveChannel.current && supabase) void supabase.removeChannel(liveChannel.current)
+  }, [])
 
   useEffect(() => {
     if (!activeLiveRoom || activeNav !== 'En direct') return
@@ -648,7 +829,46 @@ export default function App() {
             <label style={{display:'block',fontSize:12,marginTop:10}}>Bio<textarea value={profileBio} onChange={e=>setProfileBio(e.target.value)} style={{...fieldStyle,minHeight:100}} maxLength={240}/></label>
             <button className="publish-button" style={{marginTop:14}} disabled={profileBusy} onClick={saveProfile}>{profileBusy?'Enregistrement…':'Enregistrer le profil'}</button>
           </section>}
-          {activeNav === 'En direct' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">LIVE DEV CONNECT</div><h1>En direct <span>ensemble.</span></h1><p style={{fontSize:13,color:'#92847b'}}>Crée une salle, échange dans le chat et rejoins les directs en cours.</p><div style={{display:'grid',gap:8,margin:'16px 0'}}><input value={liveTitle} onChange={e=>setLiveTitle(e.target.value)} placeholder="Titre de ton direct" style={fieldStyle}/><input value={liveDescription} onChange={e=>setLiveDescription(e.target.value)} placeholder="Description (facultatif)" style={fieldStyle}/><button className="publish-button" onClick={startLiveRoom}>Démarrer un direct</button></div><p style={{fontSize:12,color:'#9a6a37'}}>Le salon et le chat sont activés. La vidéo/audio en temps réel nécessite encore un fournisseur de streaming et ses clés de connexion.</p>{liveRooms.map(r=><div key={r.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,margin:'10px 0'}}><strong>{r.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{r.description}</p><button className="follow-button" onClick={()=>{setActiveLiveRoom(r.id);void loadLiveMessages(r.id)}}>Rejoindre le salon</button>{r.host_id===user.id&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>endLiveRoom(r.id)}>Terminer</button>}</div>)}{activeLiveRoom&&<div style={{borderTop:'1px solid #eee',paddingTop:14,marginTop:14}}><strong>Chat du direct</strong><div style={{maxHeight:240,overflowY:'auto'}}>{liveMessages.map(m=><p key={m.id} style={{fontSize:13}}>{m.user_id===user.id?'Moi': 'Membre'} : {m.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={liveDraft} onChange={e=>setLiveDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendLiveMessage()}} placeholder="Écrire dans le chat…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendLiveMessage}>Envoyer</button></div></div>}</section>}
+          {activeNav === 'En direct' && <section className="right-card" style={{padding:20,marginBottom:20}}>
+            <div className="eyebrow">LIVE DEV CONNECT · VIDÉO EN DIRECT</div><h1>En direct <span>ensemble.</span></h1>
+            <p style={{fontSize:13,color:'#92847b'}}>Crée un LIVE vidéo ou rejoins un direct. Jusqu’à 5 personnes peuvent apparaître à l’écran en même temps.</p>
+            <div style={{display:'grid',gap:8,margin:'16px 0'}}>
+              <input value={liveTitle} onChange={e=>setLiveTitle(e.target.value)} placeholder="Titre de ton direct" style={fieldStyle}/>
+              <input value={liveDescription} onChange={e=>setLiveDescription(e.target.value)} placeholder="Description (facultatif)" style={fieldStyle}/>
+              <button className="publish-button" onClick={startLiveRoom} disabled={!!activeLiveRoom}>Démarrer un LIVE vidéo</button>
+            </div>
+            <p style={{fontSize:12,color:'#92847b'}}>Ton navigateur demandera l’autorisation d’utiliser la caméra et le micro. Ne les active que si tu souhaites apparaître en direct.</p>
+            {liveMediaError && <p role="alert" style={{fontSize:12,color:'#a33',background:'#fff1ed',padding:10,borderRadius:8}}>{liveMediaError}</p>}
+            {liveRooms.map(r=><div key={r.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,margin:'10px 0'}}>
+              <strong>{r.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{r.description}</p>
+              <p style={{fontSize:11,color:'#92847b'}}>Hôte : {r.host_id===user.id?'Toi':'Membre'} · LIVE ouvert</p>
+              {activeLiveRoom===r.id ? <span style={{fontSize:12,color:'#25834a'}}>Tu es dans ce LIVE</span> : <button className="follow-button" onClick={()=>void connectLiveRoom(r.id)} disabled={!!activeLiveRoom}>Rejoindre en vidéo</button>}
+              {r.host_id===user.id&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>void endLiveRoom(r.id)}>Terminer le LIVE</button>}
+            </div>)}
+            {activeLiveRoom&&<div style={{borderTop:'1px solid #eee',paddingTop:14,marginTop:14}}>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
+                <strong>Vidéo en direct · {liveParticipants.length}/5 participants</strong>
+                <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                  <button className="follow-button" onClick={toggleLiveMicrophone}>{liveMuted?'Activer le micro':'Couper le micro'}</button>
+                  <button className="follow-button" onClick={toggleLiveCamera}>{liveCameraOn?'Couper la caméra':'Activer la caméra'}</button>
+                  <button className="follow-button" style={{color:'#a33'}} onClick={()=>void leaveLiveRoom(activeLiveRoom)}>Quitter</button>
+                </div>
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:10,marginTop:12}}>
+                {localLiveStream&&<div style={{background:'#211b19',borderRadius:12,overflow:'hidden',minHeight:130}}>
+                  <video autoPlay muted playsInline ref={el=>{if(el&&el.srcObject!==localLiveStream)el.srcObject=localLiveStream}} style={{width:'100%',aspectRatio:'4/3',objectFit:'cover'}}/>
+                  <div style={{color:'white',fontSize:11,padding:'6px 9px'}}>Toi {liveMuted?'· micro coupé':''} {liveCameraOn?'':'· caméra coupée'}</div>
+                </div>}
+                {Object.entries(remoteLiveStreams).map(([participantId,stream])=><div key={participantId} style={{background:'#211b19',borderRadius:12,overflow:'hidden',minHeight:130}}>
+                  <video autoPlay playsInline ref={el=>{if(el&&el.srcObject!==stream)el.srcObject=stream}} style={{width:'100%',aspectRatio:'4/3',objectFit:'cover'}}/>
+                  <div style={{color:'white',fontSize:11,padding:'6px 9px'}}>Participant · {participantId.slice(0,6)}</div>
+                </div>)}
+              </div>
+              <strong style={{display:'block',marginTop:16}}>Chat du LIVE</strong>
+              <div style={{maxHeight:240,overflowY:'auto'}}>{liveMessages.map(m=><p key={m.id} style={{fontSize:13}}>{m.user_id===user.id?'Moi':'Membre'} : {m.body}</p>)}</div>
+              <div style={{display:'flex',gap:8}}><input value={liveDraft} onChange={e=>setLiveDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendLiveMessage()}} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendLiveMessage}>Envoyer</button></div>
+            </div>}
+          </section>}
         </main>
         <aside className="right-column">
           <section className="right-card welcome-card"><div className="welcome-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><span>dc.</span><Sparkles className="art-spark" size={20}/></div><div className="welcome-copy"><span className="eyebrow">BIENVENUE DANS LE MOUVEMENT</span><h2>Les idées n’ont pas de limites.</h2><p>Connectez-vous aux personnes qui vous inspirent et faites grandir vos projets.</p><button onClick={()=>setActiveNav('Paramètres')}>Mon espace <span>→</span></button></div></section>
