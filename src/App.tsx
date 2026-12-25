@@ -800,11 +800,12 @@ export default function App() {
     if(!supabase||!user||!activeConversation)return
     const max=kind==='image'?8*1024*1024:8*1024*1024
     if(file.size>max){notify('Fichier trop volumineux (8 Mo maximum).');return}
+    const mime=file.type.split(';')[0]
     const allowed=kind==='image'?['image/jpeg','image/png','image/webp']:['audio/webm','audio/ogg','audio/mp4','audio/mpeg']
-    if(!allowed.includes(file.type)){notify('Format de média non pris en charge.');return}
+    if(!allowed.includes(mime)){notify('Format de média non pris en charge.');return}
     const ext=file.type.split('/')[1]?.replace('jpeg','jpg')|| (kind==='image'?'jpg':'webm')
     const path=activeConversation+'/'+user.id+'/'+crypto.randomUUID()+'.'+ext
-    const {error:uploadError}=await supabase.storage.from('dev-connect-message-media').upload(path,file,{contentType:file.type,upsert:false})
+    const {error:uploadError}=await supabase.storage.from('dev-connect-message-media').upload(path,file,{contentType:mime,upsert:false})
     if(uploadError){notify('Envoi du média impossible : '+uploadError.message);return}
     const {error}=await supabase.from('dc_messages').insert({conversation_id:activeConversation,sender_id:user.id,body:'[[dc-'+kind+':'+path+']]'} )
     if(error){await supabase.storage.from('dev-connect-message-media').remove([path]);notify('Message non envoyé : '+error.message);return}
