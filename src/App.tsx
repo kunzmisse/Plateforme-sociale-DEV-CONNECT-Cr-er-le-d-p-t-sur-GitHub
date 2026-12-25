@@ -28,6 +28,15 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false)
   const [posts, setPosts] = useState<Post[]>([])
   const [savedPostIds, setSavedPostIds] = useState<string[]>([])
+  const [profileName,setProfileName]=useState('')
+  const [profileUsername,setProfileUsername]=useState('')
+  const [profileBio,setProfileBio]=useState('')
+  const [profileBusy,setProfileBusy]=useState(false)
+  const [feedMode,setFeedMode]=useState<'recent'|'following'|'popular'>('recent')
+  const [openPostMenu,setOpenPostMenu]=useState<string|null>(null)
+  const [showNotifications,setShowNotifications]=useState(false)
+  const [activityItems,setActivityItems]=useState<Array<{id:string;text:string;created_at:string}>>([])
+  const [notificationsBusy,setNotificationsBusy]=useState(false)
   const [draft, setDraft] = useState('')
   const [activeNav, setActiveNav] = useState('Accueil')
   const [query, setQuery] = useState('')
@@ -82,7 +91,7 @@ export default function App() {
       if (!supabase || !user) return
       const { data: p } = await supabase.from('dc_profiles').select('*').eq('id', user.id).maybeSingle()
       if (!alive) return
-      if (p) setProfile(p as Profile)
+      if (p) { setProfile(p as Profile); setProfileName(p.display_name ?? ''); setProfileUsername(p.username ?? ''); setProfileBio(p.bio ?? '') }
       else {
         const name = (user.user_metadata?.display_name as string) || user.email?.split('@')[0] || 'Membre'
         const { data: created, error } = await supabase.from('dc_profiles').insert({ id: user.id, display_name: name }).select().single()
@@ -175,6 +184,47 @@ export default function App() {
     else notify(authMode === 'signup' ? 'Compte créé !' : 'Connexion réussie.')
   }
 
+  async function saveProfile() {
+    if(!supabase||!user)return
+    const username=profileUsername.trim().replace(/^@/,'').toLowerCase()
+    if(username&&!/^[a-z0-9_]{3,24}$/.test(username)){notify("Identifiant invalide : 3 à 24 caractères, lettres, chiffres ou _.");return}
+    setProfileBusy(true)
+    const {data,error}=await supabase.from('dc_profiles').update({display_name:profileName.trim()||'Membre DEV CONNECT',username:username||null,bio:profileBio.trim()}).eq('id',user.id).select().single()
+    setProfileBusy(false)
+    if(error){notify('Enregistrement impossible : '+error.message);return}
+    setProfile(data as Profile);notify('Profil mis à jour.')
+  }
+  async function loadNotifications() {
+    if(!supabase||!user)return
+    setNotificationsBusy(true)
+    const {data:ownPosts}=await supabase.from('dc_posts').select('id').eq('user_id',user.id).limit(100)
+    const ids=(ownPosts??[]).map(p=>p.id)
+    const [likes,comments,follows]=await Promise.all([
+      ids.length?supabase.from('dc_likes').select('post_id,user_id,created_at').in('post_id',ids).neq('user_id',user.id).order('created_at',{ascending:false}).limit(20):Promise.resolve({data:[]}),
+      ids.length?supabase.from('dc_comments').select('post_id,user_id,body,created_at').in('post_id',ids).neq('user_id',user.id).order('created_at',{ascending:false}).limit(20):Promise.resolve({data:[]}),
+      supabase.from('dc_follows').select('follower_id,created_at').eq('followed_id',user.id).order('created_at',{ascending:false}).limit(20)
+    ])
+    const items=[
+      ...(likes.data??[]).map(x=>({id:'l'+x.post_id+x.user_id,text:'Un membre a aimé une de tes publications.',created_at:x.created_at})),
+      ...(comments.data??[]).map(x=>({id:'c'+x.post_id+x.user_id+x.created_at,text:'Nouveau commentaire : '+x.body,created_at:x.created_at})),
+      ...(follows.data??[]).map(x=>({id:'f'+x.follower_id,text:'Un membre a commencé à te suivre.',created_at:x.created_at}))
+    ].sort((a,b)=>new Date(b.created_at).getTime()-new Date(a.created_at).getTime()).slice(0,30)
+    setActivityItems(items);setNotificationsBusy(false)
+  }
+  async function deleteOwnPost(post:Post) {
+    if(!supabase||!user||(post.user_id!==user.id&&!isAdmin))return
+    if(!window.confirm('Supprimer définitivement cette publication ?'))return
+    const [cr,lr,sr]=await Promise.all([
+      supabase.from('dc_comments').delete().eq('post_id',post.id),
+      supabase.from('dc_likes').delete().eq('post_id',post.id),
+      supabase.from('dc_saved_posts').delete().eq('post_id',post.id)
+    ])
+    if(cr.error||lr.error||sr.error){notify('Nettoyage impossible : '+(cr.error?.message||lr.error?.message||sr.error?.message));return}
+    if(post.media_path){const bucket=post.media_type==='video'?'dev-connect-videos':'dev-connect-photos';const rm=await supabase.storage.from(bucket).remove([post.media_path]);if(rm.error){notify(rm.error.message);return}}
+    const {error}=await supabase.from('dc_posts').delete().eq('id',post.id)
+    if(error){notify(error.message);return}
+    setPosts(v=>v.filter(p=>p.id!==post.id));setSavedPostIds(v=>v.filter(id=>id!==post.id));setOpenPostMenu(null);notify('Publication supprimée.')
+  }
   async function publishPost() {
     if (!supabase || !user) return
     if (!draft.trim() && !selectedFile) return
@@ -441,7 +491,7 @@ export default function App() {
   }, [activeLiveRoom, activeNav])
 
   const filteredPosts = posts.filter(post => `${post.profile?.display_name ?? ''} ${post.caption}`.toLowerCase().includes(query.toLowerCase()))
-  const visiblePosts = activeNav === 'Enregistrés' ? filteredPosts.filter(post => post.saved) : filteredPosts
+  const visiblePosts=(activeNav==='Enregistrés'?filteredPosts.filter(p=>p.saved):activeNav==='Vidéos'?filteredPosts.filter(p=>p.media_type==='video'):feedMode==='following'?filteredPosts.filter(p=>following.includes(p.user_id)||p.user_id===user?.id):filteredPosts).sort((a,b)=>feedMode==='popular'?b.likes-a.likes:new Date(b.created_at).getTime()-new Date(a.created_at).getTime())
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Communautés', icon: Users },
@@ -456,15 +506,19 @@ export default function App() {
         <button className="mobile-menu icon-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Ouvrir le menu"><Menu size={21} /></button>
         <a className="brand" href="#" onClick={() => setActiveNav('Accueil')}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a>
         <div className="top-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une publication..."/><kbd>⌘ K</kbd></div>
-        <div className="top-actions"><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>notify('Aucune nouvelle notification.')}><Bell size={20}/></button><button className="top-create" onClick={()=>document.getElementById('composer')?.focus()}><Plus size={17}/> Créer</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
+        <div className="top-actions"><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/></button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> Créer</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
       </header>
+      {showNotifications&&<section className="right-card" style={{position:'absolute',zIndex:30,top:70,right:24,width:'min(360px,calc(100vw - 32px))',padding:18,boxShadow:'0 12px 40px #0002'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Notifications</strong><button className="icon-button" onClick={()=>setShowNotifications(false)} aria-label="Fermer"><X size={18}/></button></div>
+        {notificationsBusy?<p>Chargement…</p>:activityItems.length===0?<p style={{fontSize:13,color:'#92847b'}}>Aucune activité récente pour le moment.</p>:activityItems.map(item=><div key={item.id} style={{padding:'10px 0',borderBottom:'1px solid #f0e8e1'}}><p style={{fontSize:13,margin:0}}>{item.text}</p><small style={{color:'#92847b'}}>{new Date(item.created_at).toLocaleString('fr-FR')}</small></div>)}
+      </section>}
       <div className="layout">
         <aside className={`sidebar ${mobileMenu?'sidebar-open':''}`}>
           <div className="profile-mini"><Avatar initials={(profile?.display_name || user.email || 'DC').slice(0,2).toUpperCase()} tone="violet"/><div><strong>{profile?.display_name || user.email}</strong><span>@{profile?.username || 'membre'}</span></div></div>
           <div className="side-label">MENU PRINCIPAL</div>
           <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label==='Explorer') { void refreshFeed(); }}}><Icon size={19}/><span>{label}</span></button>)}{isAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
           <div className="side-label topics-label">VOS SUJETS</div><div className="topic-list"><button onClick={()=>setQuery('design')}><i className="topic-dot dot-orange"/> Design</button><button onClick={()=>setQuery('développement')}><i className="topic-dot dot-blue"/> Développement</button><button onClick={()=>setQuery('entrepreneuriat')}><i className="topic-dot dot-purple"/> Entrepreneuriat</button><button onClick={()=>setQuery('inspiration')}><i className="topic-dot dot-green"/> Inspiration</button></div>
-          <div className="sidebar-bottom"><button className="nav-item" onClick={()=>notify('Modification du profil disponible prochainement.')}><Settings2 size={19}/><span>Paramètres</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
+          <div className="sidebar-bottom"><button className="nav-item" onClick={()=>{setActiveNav('Paramètres');setMobileMenu(false)}}><Settings2 size={19}/><span>Paramètres</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
         <main className="feed-column">
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
@@ -475,16 +529,17 @@ export default function App() {
             <p style={{fontSize:11,color:"#92847b"}}>Les actions sont protégées par les règles d’accès Supabase. Les adresses e-mail et mots de passe ne sont pas exposés ici.</p>
           </section>}
 
-          {(activeNav === 'Accueil' || activeNav === 'Explorer' || activeNav === 'Enregistrés') && <><div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{activeNav === 'Enregistrés' ? <>Mes <span>favoris.</span></> : <>Le fil des <span>idées.</span></>}</h1><p>{activeNav === 'Enregistrés' ? 'Les publications que tu as sauvegardées.' : 'Les publications enregistrées dans DEV CONNECT.'}</p></div><button className="filter-button"><Globe2 size={16}/> Pour vous <span>⌄</span></button></div>
+          {(activeNav === 'Accueil' || activeNav === 'Explorer' || activeNav === 'Enregistrés' || activeNav === 'Vidéos') && <><div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{activeNav === 'Enregistrés' ? <>Mes <span>favoris.</span></> : activeNav === 'Vidéos' ? <>Les <span>vidéos.</span></> : <>Le fil des <span>idées.</span></>}</h1><p>{activeNav === 'Enregistrés' ? 'Les publications que tu as sauvegardées.' : activeNav === 'Vidéos' ? 'Les vidéos publiées par les membres.' : 'Les publications enregistrées dans DEV CONNECT.'}</p></div><button className="filter-button" onClick={()=>setFeedMode(m=>m==='recent'?'following':m==='following'?'popular':'recent')}><Globe2 size={16}/> {feedMode==='recent'?'Pour vous':feedMode==='following'?'Abonnements':'Populaires'} <span>⌄</span></button></div>
           <section className="composer-card">
             <div className="composer-top"><Avatar initials={(profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="violet"/><textarea id="composer" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Une idée à partager avec la communauté ?" rows={2}/></div>
             {selectedFile && <p style={{fontSize:11,paddingLeft:54}}>Fichier : {selectedFile.name} <button style={linkStyle} onClick={()=>{setSelectedFile(null);if(fileInput.current)fileInput.current.value=''}}>Retirer</button></p>}
             <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden onChange={e=>setSelectedFile(e.target.files?.[0] ?? null)}/>
             <div className="composer-bottom"><div className="composer-tools"><button onClick={()=>{if(fileInput.current){fileInput.current.accept='image/*';fileInput.current.click()}}}><ImagePlus size={17}/> Photo</button><button onClick={()=>{if(fileInput.current){fileInput.current.accept='video/mp4,video/webm,video/quicktime';fileInput.current.click()}}}><Video size={17}/> Vidéo</button><button onClick={()=>setDraft(v=>v+' #') }><Hash size={17}/> Sujet</button></div><button className="publish-button" onClick={publishPost} disabled={!draft.trim()&&!selectedFile}><Send size={15}/> Publier</button></div>
           </section>
-          <div className="feed-tabs"><button className="selected">Publications récentes <i/></button></div>
+          <div className="feed-tabs"><button className="selected" onClick={()=>setFeedMode(m=>m==='recent'?'popular':'recent')}>{feedMode==='popular'?'Les plus aimées':'Publications récentes'} <i/></button></div>
           <div className="posts-list">{visiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:visiblePosts.map(post=><article className="post-card" key={post.id}>
-            <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author"><strong>{post.profile?.display_name || 'Membre DEV CONNECT'}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>notify('Options de modération à venir.')}><MoreHorizontal size={20}/></button></div>
+            <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author"><strong>{post.profile?.display_name || 'Membre DEV CONNECT'}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
+            {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
             {post.caption && <p className="post-copy">{post.caption}</p>}
             {post.mediaUrl && (post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Média publié"/> )}
             <div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18} fill={post.liked?'currentColor':'none'}/> {post.likes}</button><button onClick={()=>commentsFor===post.id?setCommentsFor(null):loadComments(post.id)}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button><button aria-label={post.saved?'Retirer des favoris':'Ajouter aux favoris'} className={post.saved?'save-action saved':'save-action'} onClick={()=>toggleSaved(post)}><Bookmark size={18} fill={post.saved?'currentColor':'none'}/></button></div>
@@ -493,17 +548,25 @@ export default function App() {
           <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
           {activeNav === 'Messages' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="welcome-row"><div><div className="eyebrow">MESSAGERIE PRIVÉE</div><h1>Messages <span>directs.</span></h1><p>Tu peux contacter tous les membres, même sans abonnement réciproque.</p></div></div><div style={{display:'grid',gridTemplateColumns:'minmax(190px,0.8fr) minmax(0,1.4fr)',gap:16}}><div><strong>Membres</strong>{peopleDirectory.map(p=><div key={p.id} style={{display:'flex',gap:8,alignItems:'center',padding:'10px 0',borderBottom:'1px solid #eee'}}><div style={{flex:1,fontSize:13}}>{p.display_name}<small style={{display:'block',color:'#92847b'}}>@{p.username||'membre'}</small></div><button className="follow-button" onClick={()=>startConversation(p)}>Écrire</button></div>)}<strong style={{display:'block',marginTop:16}}>Conversations</strong>{conversations.map(c=><button key={c.id} className="nav-item" style={{width:'100%'}} onClick={()=>setActiveConversation(c.id)}>{c.other?.display_name||'Conversation'}</button>)}</div><div style={{border:'1px solid #eee',borderRadius:12,padding:12,minHeight:300,display:'flex',flexDirection:'column'}}><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Choisis un membre'}</strong><div style={{flex:1,maxHeight:360,overflowY:'auto',padding:'12px 0'}}>{directMessages.map(m=><div key={m.id} style={{textAlign:m.sender_id===user.id?'right':'left',margin:'8px 0'}}><span style={{display:'inline-block',background:m.sender_id===user.id?'#fce9dc':'#f2f1ef',padding:'9px 12px',borderRadius:12,maxWidth:'85%',fontSize:13}}>{m.body}</span></div>)}</div>{activeConversation&&<div style={{display:'flex',gap:8}}><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendDirectMessage()}} placeholder="Ton message…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendDirectMessage}>Envoyer</button></div>}</div></div></section>}
           {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div style={{display:'grid',gap:8,margin:'16px 0'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><p key={p.id} style={{fontSize:13,padding:8,background:'#faf7f4',borderRadius:8}}>{p.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div></div>}</section>}
+          {activeNav === 'Paramètres' && <section className="right-card" style={{padding:20,marginBottom:20}}>
+            <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div><h1>Mon <span>profil.</span></h1>
+            <p style={{fontSize:13,color:'#92847b'}}>Modifie les informations visibles par les autres membres.</p>
+            <label style={{display:'block',fontSize:12,marginTop:14}}>Nom affiché<input value={profileName} onChange={e=>setProfileName(e.target.value)} style={fieldStyle} maxLength={60}/></label>
+            <label style={{display:'block',fontSize:12,marginTop:10}}>Identifiant<input value={profileUsername} onChange={e=>setProfileUsername(e.target.value)} placeholder="mon_identifiant" style={fieldStyle} maxLength={24}/></label>
+            <label style={{display:'block',fontSize:12,marginTop:10}}>Bio<textarea value={profileBio} onChange={e=>setProfileBio(e.target.value)} style={{...fieldStyle,minHeight:100}} maxLength={240}/></label>
+            <button className="publish-button" style={{marginTop:14}} disabled={profileBusy} onClick={saveProfile}>{profileBusy?'Enregistrement…':'Enregistrer le profil'}</button>
+          </section>}
           {activeNav === 'En direct' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">LIVE DEV CONNECT</div><h1>En direct <span>ensemble.</span></h1><p style={{fontSize:13,color:'#92847b'}}>Crée une salle, échange dans le chat et rejoins les directs en cours.</p><div style={{display:'grid',gap:8,margin:'16px 0'}}><input value={liveTitle} onChange={e=>setLiveTitle(e.target.value)} placeholder="Titre de ton direct" style={fieldStyle}/><input value={liveDescription} onChange={e=>setLiveDescription(e.target.value)} placeholder="Description (facultatif)" style={fieldStyle}/><button className="publish-button" onClick={startLiveRoom}>Démarrer un direct</button></div><p style={{fontSize:12,color:'#9a6a37'}}>Le salon et le chat sont activés. La vidéo/audio en temps réel nécessite encore un fournisseur de streaming et ses clés de connexion.</p>{liveRooms.map(r=><div key={r.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,margin:'10px 0'}}><strong>{r.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{r.description}</p><button className="follow-button" onClick={()=>{setActiveLiveRoom(r.id);void loadLiveMessages(r.id)}}>Rejoindre le salon</button>{r.host_id===user.id&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>endLiveRoom(r.id)}>Terminer</button>}</div>)}{activeLiveRoom&&<div style={{borderTop:'1px solid #eee',paddingTop:14,marginTop:14}}><strong>Chat du direct</strong><div style={{maxHeight:240,overflowY:'auto'}}>{liveMessages.map(m=><p key={m.id} style={{fontSize:13}}>{m.user_id===user.id?'Moi': 'Membre'} : {m.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={liveDraft} onChange={e=>setLiveDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendLiveMessage()}} placeholder="Écrire dans le chat…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendLiveMessage}>Envoyer</button></div></div>}</section>}
         </main>
         <aside className="right-column">
-          <section className="right-card welcome-card"><div className="welcome-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><span>dc.</span><Sparkles className="art-spark" size={20}/></div><div className="welcome-copy"><span className="eyebrow">BIENVENUE DANS LE MOUVEMENT</span><h2>Les idées n’ont pas de limites.</h2><p>Connectez-vous aux personnes qui vous inspirent et faites grandir vos projets.</p><button onClick={()=>notify('Votre compte est connecté à DEV CONNECT.')}>Mon espace <span>→</span></button></div></section>
+          <section className="right-card welcome-card"><div className="welcome-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><span>dc.</span><Sparkles className="art-spark" size={20}/></div><div className="welcome-copy"><span className="eyebrow">BIENVENUE DANS LE MOUVEMENT</span><h2>Les idées n’ont pas de limites.</h2><p>Connectez-vous aux personnes qui vous inspirent et faites grandir vos projets.</p><button onClick={()=>setActiveNav('Paramètres')}>Mon espace <span>→</span></button></div></section>
           <section className="right-card suggestions-card"><div className="section-heading"><div><strong>À découvrir</strong><span>Des membres de DEV CONNECT</span></div></div>{suggestions.length===0?<p style={{fontSize:11,color:'#92847b'}}>Les nouveaux profils apparaîtront ici.</p>:suggestions.map(person=><div className="suggestion" key={person.id}><Avatar initials={(person.display_name||'DC').slice(0,2).toUpperCase()} tone="mint" small/><div className="suggestion-info"><strong>{person.display_name||'Membre'}</strong><span>{person.username?'@'+person.username:'Nouveau membre'}</span></div><button className={following.includes(person.id)?'follow-button following':'follow-button'} onClick={()=>toggleFollow(person.id)}>{following.includes(person.id)?'✓':<Plus size={16}/>}</button></div>)}</section>
           <section className="right-card trending-card"><div className="section-heading"><div><strong>À découvrir</strong><span>Recherchez des sujets</span></div><Sparkles size={17}/></div>{['design','développement','créativité'].map((tag,i)=><button className="trend" key={tag} onClick={()=>setQuery(tag)}><span className="trend-number">0{i+1}</span><span><strong>#{tag}</strong><small>Voir les publications</small></span><MoreHorizontal size={18}/></button>)}</section>
           <footer className="right-footer"><span>À propos</span><span>Confidentialité</span><span>Règles</span><span>Aide</span><p>© 2026 DEV CONNECT · Fait pour créer ensemble.</p></footer>
         </aside>
       </div>
       {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Fermer"><X size={16}/></button></div>}
-      <nav className="mobile-bottom-nav">{[{icon:Home,label:'Accueil'},{icon:Compass,label:'Explorer'},{icon:Plus,label:'Créer'},{icon:MessageCircle,label:'Messages'},{icon:Users,label:'Communauté'}].map(({icon:Icon,label})=><button key={label} className={activeNav===label?'active':''} onClick={()=>{if(label==='Créer')document.getElementById('composer')?.focus();else setActiveNav(label)}}><Icon size={20}/><span>{label}</span></button>)}</nav>
+      <nav className="mobile-bottom-nav">{[{icon:Home,label:'Accueil'},{icon:Compass,label:'Explorer'},{icon:Plus,label:'Créer'},{icon:MessageCircle,label:'Messages'},{icon:Users,label:'Communautés'}].map(({icon:Icon,label})=><button key={label} className={activeNav===label?'active':''} onClick={()=>{if(label==='Créer'){setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}else setActiveNav(label)}}><Icon size={20}/><span>{label}</span></button>)}</nav>
     </div>
   )
 }
