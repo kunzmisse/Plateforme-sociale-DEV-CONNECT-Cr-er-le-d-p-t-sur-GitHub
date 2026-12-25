@@ -9,6 +9,8 @@ import type { User } from '@supabase/supabase-js'
 import PersonalSpace from './features/PersonalSpace'
 import AdvancedSpaces from './features/AdvancedSpaces'
 import ProfileDashboard from './features/ProfileDashboard'
+import CreatorStudio from './features/CreatorStudio'
+import CommunityRoles from './features/CommunityRoles'
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -118,8 +120,14 @@ export default function App() {
   const [peopleDirectory, setPeopleDirectory] = useState<Profile[]>([])
   const [conversations, setConversations] = useState<Array<{id:string;title:string|null;created_at:string;request_status:'pending'|'accepted'|'rejected';requested_by:string|null;other?:Profile}>>([])
   const [activeConversation, setActiveConversation] = useState<string | null>(null)
-  const [directMessages, setDirectMessages] = useState<Array<{id:string;sender_id:string;body:string;created_at:string;mediaUrl?:string;mediaKind?:string}>>([])
+  const [directMessages, setDirectMessages] = useState<Array<{id:string;sender_id:string;body:string;created_at:string;reply_to_message_id?:string|null;mediaUrl?:string;mediaKind?:string}>>([])
   const [messageDraft, setMessageDraft] = useState('')
+  const [replyingTo,setReplyingTo]=useState<{id:string;body:string}|null>(null)
+  const [messageReactions,setMessageReactions]=useState<Record<string,Array<{user_id:string;reaction:string}>>>({})
+  const [reelDraftCaption,setReelDraftCaption]=useState('')
+  const [reelDrafts,setReelDrafts]=useState<Array<{id:string;caption:string;updated_at:string}>>([])
+  const [reelDraftBusy,setReelDraftBusy]=useState(false)
+  const [notificationFilter,setNotificationFilter]=useState<'all'|'unread'>('all')
   const [communities, setCommunities] = useState<Array<{id:string;name:string;description:string;owner_id:string;members:number;joined:boolean}>>([])
   const [activeCommunity, setActiveCommunity] = useState<string | null>(null)
   const [communityPosts, setCommunityPosts] = useState<Array<{id:string;user_id:string;body:string;created_at:string}>>([])
@@ -1313,7 +1321,7 @@ export default function App() {
   const adminFilteredPosts = adminPosts.filter(p => `${p.caption} ${p.user_id}`.toLowerCase().includes(adminSearch.toLowerCase()))
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
-    { label: 'Messages', icon: MessageCircle }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
+    { label: 'Messages', icon: MessageCircle }, { label: 'Studio créateur', icon: BarChart3 }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
     { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Support', icon: MessageCircle },
   ]
 
@@ -1499,6 +1507,7 @@ export default function App() {
             {myTickets.length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune demande envoyée pour le moment.</p>:myTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · {t.status} · {new Date(t.created_at).toLocaleString('fr-FR')}</div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,background:'#f5f0eb',padding:10,borderRadius:8}}>Réponse du support : {t.admin_reply}</p>}</div>)}
           </section>}
           {reportTarget && <div style={{position:'fixed',inset:0,background:'rgba(20,15,12,.55)',zIndex:1000,display:'grid',placeItems:'center',padding:18}}><section className="right-card" style={{width:'min(100%,480px)',padding:22}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Signaler {reportTarget.name}</strong><button className="icon-button" onClick={()=>setReportTarget(null)}><X size={18}/></button></div><p style={{fontSize:12,color:'#92847b'}}>Le signalement sera examiné par l'équipe de modération et restera confidentiel.</p><label style={{display:'block',fontSize:12}}>Motif<select value={reportReason} onChange={e=>setReportReason(e.target.value)} style={fieldStyle}><option value="harassment">Harcèlement</option><option value="spam">Spam</option><option value="impersonation">Usurpation d'identité</option><option value="inappropriate">Contenu inapproprié</option><option value="scam">Arnaque ou tromperie</option><option value="other">Autre</option></select></label><label style={{display:'block',fontSize:12,marginTop:10}}>Détails (facultatif)<textarea value={reportDetails} onChange={e=>setReportDetails(e.target.value)} maxLength={2000} rows={4} style={{...fieldStyle,minHeight:90}} placeholder="Décris brièvement le problème…"/></label><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}><button className="follow-button" onClick={()=>setReportTarget(null)}>Annuler</button><button className="publish-button" disabled={reportBusy} onClick={submitAccountReport}>{reportBusy?'Envoi…':'Envoyer le signalement'}</button></div></section></div>}
+          {activeNav === 'Studio créateur' && <CreatorStudio userId={user.id} onNotice={notify} />}
           {activeNav === 'Mon profil' && <ProfileDashboard
             userId={user.id}
             profileId={viewedProfileId||user.id}
