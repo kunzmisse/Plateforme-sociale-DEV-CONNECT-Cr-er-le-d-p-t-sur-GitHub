@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bookmark, Bell, Compass, ShieldCheck, FileText, Activity, UserRound, Plus, Trash2, ArrowUpRight } from 'lucide-react'
+import { Bookmark, Bell, Compass, ShieldCheck, FileText, Activity, UserRound, Plus, Trash2, ArrowUpRight, ImagePlus, Search, FolderHeart, Vote } from 'lucide-react'
 
 type Draft = { id: string; body: string; updatedAt: string }
 type Props = {
@@ -43,6 +43,13 @@ export default function PersonalSpace({ onNavigate, onUseDraft, stats }: Props) 
     { label: 'Notifications', detail: 'Activité, réponses et annonces', icon: Bell, page: 'Notifications' },
     { label: 'Confidentialité', detail: 'Gérer les options de visibilité', icon: ShieldCheck, page: 'Confidentialité' },
     { label: 'Création', detail: 'Préparer et reprendre tes brouillons', icon: FileText, page: 'Création' },
+    { label: 'Profil avancé', detail: 'Centres d’intérêt et galerie personnelle', icon: ImagePlus, page: 'Profil avancé' },
+    { label: 'Découverte avancée', detail: 'Explorer les membres et leurs intérêts', icon: Search, page: 'Découverte avancée' },
+    { label: 'Collections', detail: 'Organiser les publications enregistrées', icon: FolderHeart, page: 'Collections' },
+    { label: 'Notifications avancées', detail: 'Consulter et marquer les alertes comme lues', icon: Bell, page: 'Notifications avancées' },
+    { label: 'Confidentialité avancée', detail: 'Préférences et comptes bloqués', icon: ShieldCheck, page: 'Confidentialité avancée' },
+    { label: 'Création avancée', detail: 'Créer et consulter des sondages', icon: Vote, page: 'Création avancée' },
+    { label: 'Mon activité', detail: 'Consulter ton historique personnel', icon: Activity, page: 'Mon activité' },
   ]
 
   return <section className="right-card personal-space">
