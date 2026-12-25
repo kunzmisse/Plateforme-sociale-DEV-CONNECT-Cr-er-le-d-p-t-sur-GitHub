@@ -54,6 +54,17 @@ export default function App() {
   const [adminSearch, setAdminSearch] = useState('')
   const [adminStats, setAdminStats] = useState({ messages: 0, communities: 0, liveRooms: 0 })
   const [adminLiveRooms, setAdminLiveRooms] = useState<Array<{id:string;title:string;host_id:string;created_at:string;status:string}>>([])
+  const [adminReports, setAdminReports] = useState<Array<{id:string;reporter_id:string;reported_user_id:string;reason:string;details:string;status:string;created_at:string}>>([])
+  const [adminTickets, setAdminTickets] = useState<Array<{id:string;user_id:string;category:string;subject:string;message:string;status:string;admin_reply:string;created_at:string}>>([])
+  const [reportTarget, setReportTarget] = useState<{id:string;name:string}|null>(null)
+  const [reportReason, setReportReason] = useState('harassment')
+  const [reportDetails, setReportDetails] = useState('')
+  const [reportBusy, setReportBusy] = useState(false)
+  const [supportCategory, setSupportCategory] = useState('bug')
+  const [supportSubject, setSupportSubject] = useState('')
+  const [supportMessage, setSupportMessage] = useState('')
+  const [supportBusy, setSupportBusy] = useState(false)
+  const [myTickets, setMyTickets] = useState<Array<{id:string;category:string;subject:string;message:string;status:string;admin_reply:string;created_at:string}>>([])
   const isAdmin = user?.app_metadata?.role === 'admin'
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -142,11 +153,13 @@ export default function App() {
     let alive = true
     async function loadAdmin() {
       setAdminLoading(true)
-      const [membersResult, postsResult, dashboardResult, liveRowsResult] = await Promise.all([
+      const [membersResult, postsResult, dashboardResult, liveRowsResult, reportsResult, ticketsResult] = await Promise.all([
         supabase!.from('dc_profiles').select('id,username,display_name,created_at').order('created_at', { ascending: false }).limit(200),
         supabase!.from('dc_posts').select('id,user_id,caption,media_type,media_path,created_at').order('created_at', { ascending: false }).limit(200),
         supabase!.rpc('dc_admin_dashboard_counts'),
-        supabase!.from('dc_live_rooms').select('id,title,host_id,created_at,status').eq('status','live').order('created_at',{ascending:false}).limit(50)
+        supabase!.from('dc_live_rooms').select('id,title,host_id,created_at,status').eq('status','live').order('created_at',{ascending:false}).limit(50),
+        supabase!.from('dc_account_reports').select('id,reporter_id,reported_user_id,reason,details,status,created_at').order('created_at',{ascending:false}).limit(100),
+        supabase!.from('dc_support_tickets').select('id,user_id,category,subject,message,status,admin_reply,created_at').order('created_at',{ascending:false}).limit(100)
       ])
       if (!alive) return
       if (membersResult.error || postsResult.error) notify('Chargement admin impossible : ' + (membersResult.error?.message || postsResult.error?.message))
@@ -156,11 +169,56 @@ export default function App() {
       if (dashboardResult.error) notify('Statistiques admin indisponibles : ' + dashboardResult.error.message)
       setAdminStats({ messages: Number(dashboard?.message_count ?? 0), communities: Number(dashboard?.community_count ?? 0), liveRooms: Number(dashboard?.live_room_count ?? 0) })
       setAdminLiveRooms(liveRowsResult.data ?? [])
+      setAdminReports(reportsResult.data ?? [])
+      setAdminTickets(ticketsResult.data ?? [])
       setAdminLoading(false)
     }
     void loadAdmin()
     return () => { alive = false }
   }, [user, isAdmin, activeNav])
+
+  async function submitAccountReport() {
+    if (!supabase || !user || !reportTarget || reportBusy) return
+    setReportBusy(true)
+    const { error } = await supabase.from('dc_account_reports').insert({ reporter_id:user.id, reported_user_id:reportTarget.id, reason:reportReason, details:reportDetails.trim() })
+    setReportBusy(false)
+    if (error) { notify('Signalement impossible : ' + error.message); return }
+    setReportTarget(null); setReportDetails(''); setReportReason('harassment')
+    notify('Signalement envoyé à la modération.')
+  }
+
+  async function loadMySupportTickets() {
+    if (!supabase || !user) return
+    const { data, error } = await supabase.from('dc_support_tickets').select('id,category,subject,message,status,admin_reply,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30)
+    if (error) notify('Chargement du support impossible : ' + error.message)
+    else setMyTickets(data ?? [])
+  }
+
+  async function submitSupportTicket() {
+    if (!supabase || !user || supportBusy) return
+    if (supportSubject.trim().length < 4 || supportMessage.trim().length < 10) { notify('Ajoute un sujet (4 caractères minimum) et une description (10 minimum).'); return }
+    setSupportBusy(true)
+    const { error } = await supabase.from('dc_support_tickets').insert({ user_id:user.id, category:supportCategory, subject:supportSubject.trim(), message:supportMessage.trim() })
+    setSupportBusy(false)
+    if (error) { notify('Envoi impossible : ' + error.message); return }
+    setSupportSubject(''); setSupportMessage('')
+    await loadMySupportTickets()
+    notify('Demande envoyée au support.')
+  }
+
+  async function updateReportStatus(id:string,status:string) {
+    if (!supabase || !isAdmin) return
+    const {error}=await supabase.from('dc_account_reports').update({status,updated_at:new Date().toISOString()}).eq('id',id)
+    if(error){notify('Mise à jour impossible : '+error.message);return}
+    setAdminReports(rows=>rows.map(r=>r.id===id?{...r,status}:r))
+  }
+
+  async function updateTicketStatus(id:string,status:string) {
+    if (!supabase || !isAdmin) return
+    const {error}=await supabase.from('dc_support_tickets').update({status,updated_at:new Date().toISOString()}).eq('id',id)
+    if(error){notify('Mise à jour impossible : '+error.message);return}
+    setAdminTickets(rows=>rows.map(t=>t.id===id?{...t,status}:t))
+  }
 
   async function endAdminLive(roomId: string) {
     if (!supabase || !isAdmin || !window.confirm('Terminer ce direct ?')) return
@@ -514,7 +572,7 @@ export default function App() {
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Communautés', icon: Users },
-    { label: 'Vidéos', icon: Play }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark },
+    { label: 'Vidéos', icon: Play }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Support', icon: MessageCircle },
   ]
 
   if (!user) return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
@@ -546,6 +604,8 @@ export default function App() {
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12}}>{[{label:"MEMBRES",value:adminProfiles.length,sub:"Profils chargés"},{label:"PUBLICATIONS",value:adminPosts.length,sub:"Publications chargées"},{label:"MESSAGES",value:adminStats.messages,sub:"Messages privés enregistrés"},{label:"COMMUNAUTÉS",value:adminStats.communities,sub:"Groupes créés"},{label:"SALONS LIVE",value:adminStats.liveRooms,sub:"Salons au total"}].map(item=><div className="right-card" style={{padding:16}} key={item.label}><span className="side-label">{item.label}</span><h2 style={{fontSize:27,margin:"8px 0"}}>{item.value}</h2><span style={{fontSize:11,color:"#92847b"}}>{item.sub}</span></div>)}</div>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Membres</strong><span>{adminFilteredProfiles.length} résultat(s) sur les profils chargés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredProfiles.length===0 ? <p style={{fontSize:13}}>Aucun membre correspondant.</p> : adminFilteredProfiles.map(member=><div key={member.id} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><Avatar initials={(member.display_name||"DC").slice(0,2).toUpperCase()} tone="mint" small/><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{member.display_name||"Membre"}</strong><div style={{fontSize:11,color:"#92847b"}}>{member.username?"@"+member.username:"Sans identifiant"} · Inscrit le {new Date(member.created_at).toLocaleDateString("fr-FR")}</div></div><span style={{fontSize:10,color:"#92847b"}}>Membre</span></div>)}</section>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des publications</strong><span>Suppression des publications et de leurs médias associés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredPosts.length===0 ? <p style={{fontSize:13}}>Aucune publication correspondante.</p> : adminFilteredPosts.map(post=><div key={post.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{post.caption||"Publication avec média"}</strong><div style={{fontSize:11,color:"#92847b"}}>Auteur : {post.user_id.slice(0,8)} · {new Date(post.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>removeAdminPost(post)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Supprimer</button></div>)}</section>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Signalements de comptes</strong><span>Alertes envoyées par les membres</span></div></div>{adminReports.length===0?<p style={{fontSize:13}}>Aucun signalement.</p>:adminReports.map(r=><div key={r.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><div style={{display:'flex',gap:10,alignItems:'center'}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{r.reason} · {r.status}</strong><div style={{fontSize:11,color:'#92847b'}}>Compte : {r.reported_user_id.slice(0,8)} · Par : {r.reporter_id.slice(0,8)} · {new Date(r.created_at).toLocaleString('fr-FR')}</div></div><select value={r.status} onChange={e=>updateReportStatus(r.id,e.target.value)} style={{...fieldStyle,width:135,margin:0}}><option value="open">Ouvert</option><option value="reviewing">En examen</option><option value="resolved">Traité</option><option value="dismissed">Classé</option></select></div>{r.details&&<p style={{fontSize:12,margin:'6px 0'}}>{r.details}</p>}</div>)}</section>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Tickets du support</strong><span>Demandes d'aide et signalements de bugs</span></div></div>{adminTickets.length===0?<p style={{fontSize:13}}>Aucune demande.</p>:adminTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><div style={{display:'flex',gap:10,alignItems:'center'}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · membre {t.user_id.slice(0,8)} · {new Date(t.created_at).toLocaleString('fr-FR')}</div></div><select value={t.status} onChange={e=>updateTicketStatus(t.id,e.target.value)} style={{...fieldStyle,width:145,margin:0}}><option value="open">Ouvert</option><option value="in_progress">En cours</option><option value="resolved">Résolu</option><option value="closed">Fermé</option></select></div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,color:'#666'}}>Réponse : {t.admin_reply}</p>}</div>)}</section>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des directs</strong><span>Arrêter un salon si nécessaire</span></div></div>{adminLiveRooms.length===0?<p style={{fontSize:13}}>Aucun direct en cours.</p>:adminLiveRooms.map(room=><div key={room.id} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{room.title}</strong><div style={{fontSize:11,color:"#92847b"}}>Hôte : {room.host_id.slice(0,8)} · {new Date(room.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>endAdminLive(room.id)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Terminer</button></div>)}</section>
             <p style={{fontSize:11,color:"#92847b"}}>Les actions sont protégées par les règles d’accès Supabase. Les adresses e-mail, mots de passe et contenus privés des messages ne sont pas exposés dans ce panneau.</p>
           </section>}
@@ -560,7 +620,7 @@ export default function App() {
           <div className="feed-tabs"><button className="selected" onClick={()=>setFeedMode(m=>m==='recent'?'popular':'recent')}>{feedMode==='popular'?'Les plus aimées':'Publications récentes'} <i/></button></div>
           <div className="posts-list">{visiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:visiblePosts.map(post=><article className="post-card" key={post.id}>
             <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author"><strong>{post.profile?.display_name || 'Membre DEV CONNECT'}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
-            {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
+            {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px',flexWrap:'wrap'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
             {post.caption && <p className="post-copy">{post.caption}</p>}
             {post.mediaUrl && (post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Média publié"/> )}
             <div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18} fill={post.liked?'currentColor':'none'}/> {post.likes}</button><button onClick={()=>commentsFor===post.id?setCommentsFor(null):loadComments(post.id)}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button><button aria-label={post.saved?'Retirer des favoris':'Ajouter aux favoris'} className={post.saved?'save-action saved':'save-action'} onClick={()=>toggleSaved(post)}><Bookmark size={18} fill={post.saved?'currentColor':'none'}/></button></div>
@@ -569,6 +629,17 @@ export default function App() {
           <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
           {activeNav === 'Messages' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="welcome-row"><div><div className="eyebrow">MESSAGERIE PRIVÉE</div><h1>Messages <span>directs.</span></h1><p>Tu peux contacter tous les membres, même sans abonnement réciproque.</p></div></div><div style={{display:'grid',gridTemplateColumns:'minmax(190px,0.8fr) minmax(0,1.4fr)',gap:16}}><div><strong>Membres</strong>{peopleDirectory.map(p=><div key={p.id} style={{display:'flex',gap:8,alignItems:'center',padding:'10px 0',borderBottom:'1px solid #eee'}}><div style={{flex:1,fontSize:13}}>{p.display_name}<small style={{display:'block',color:'#92847b'}}>@{p.username||'membre'}</small></div><button className="follow-button" onClick={()=>startConversation(p)}>Écrire</button></div>)}<strong style={{display:'block',marginTop:16}}>Conversations</strong>{conversations.map(c=><button key={c.id} className="nav-item" style={{width:'100%'}} onClick={()=>setActiveConversation(c.id)}>{c.other?.display_name||'Conversation'}</button>)}</div><div style={{border:'1px solid #eee',borderRadius:12,padding:12,minHeight:300,display:'flex',flexDirection:'column'}}><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Choisis un membre'}</strong><div style={{flex:1,maxHeight:360,overflowY:'auto',padding:'12px 0'}}>{directMessages.map(m=><div key={m.id} style={{textAlign:m.sender_id===user.id?'right':'left',margin:'8px 0'}}><span style={{display:'inline-block',background:m.sender_id===user.id?'#fce9dc':'#f2f1ef',padding:'9px 12px',borderRadius:12,maxWidth:'85%',fontSize:13}}>{m.body}</span></div>)}</div>{activeConversation&&<div style={{display:'flex',gap:8}}><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendDirectMessage()}} placeholder="Ton message…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendDirectMessage}>Envoyer</button></div>}</div></div></section>}
           {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div style={{display:'grid',gap:8,margin:'16px 0'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><p key={p.id} style={{fontSize:13,padding:8,background:'#faf7f4',borderRadius:8}}>{p.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div></div>}</section>}
+          {activeNav === 'Support' && <section className="right-card" style={{padding:20,marginBottom:20}}>
+            <div className="eyebrow"><MessageCircle size={14}/> CENTRE D'AIDE</div><h1>Support <span>DEV CONNECT.</span></h1>
+            <p style={{fontSize:13,color:'#92847b'}}>Signale un bug, un problème de compte, un souci de sécurité ou propose une amélioration. N'inclus jamais ton mot de passe ni de données sensibles.</p>
+            <label style={{display:'block',fontSize:12,marginTop:14}}>Type de demande<select value={supportCategory} onChange={e=>setSupportCategory(e.target.value)} style={fieldStyle}><option value="bug">Signaler un bug</option><option value="account">Problème de compte</option><option value="security">Sécurité</option><option value="content">Contenu / modération</option><option value="suggestion">Suggestion</option><option value="other">Autre</option></select></label>
+            <label style={{display:'block',fontSize:12,marginTop:10}}>Sujet<input value={supportSubject} onChange={e=>setSupportSubject(e.target.value)} maxLength={140} placeholder="Ex. Le bouton envoyer ne répond pas" style={fieldStyle}/></label>
+            <label style={{display:'block',fontSize:12,marginTop:10}}>Description<textarea value={supportMessage} onChange={e=>setSupportMessage(e.target.value)} maxLength={4000} rows={5} placeholder="Explique ce qui se passe, les étapes pour reproduire le problème et l'appareil utilisé…" style={{...fieldStyle,minHeight:120}}/></label>
+            <button className="publish-button" style={{marginTop:14}} disabled={supportBusy} onClick={submitSupportTicket}>{supportBusy?'Envoi…':'Envoyer au support'}</button>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginTop:26}}><strong>Mes demandes</strong><button className="follow-button" onClick={loadMySupportTickets}>Actualiser</button></div>
+            {myTickets.length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune demande envoyée pour le moment.</p>:myTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · {t.status} · {new Date(t.created_at).toLocaleString('fr-FR')}</div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,background:'#f5f0eb',padding:10,borderRadius:8}}>Réponse du support : {t.admin_reply}</p>}</div>)}
+          </section>}
+          {reportTarget && <div style={{position:'fixed',inset:0,background:'rgba(20,15,12,.55)',zIndex:1000,display:'grid',placeItems:'center',padding:18}}><section className="right-card" style={{width:'min(100%,480px)',padding:22}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Signaler {reportTarget.name}</strong><button className="icon-button" onClick={()=>setReportTarget(null)}><X size={18}/></button></div><p style={{fontSize:12,color:'#92847b'}}>Le signalement sera examiné par l'équipe de modération et restera confidentiel.</p><label style={{display:'block',fontSize:12}}>Motif<select value={reportReason} onChange={e=>setReportReason(e.target.value)} style={fieldStyle}><option value="harassment">Harcèlement</option><option value="spam">Spam</option><option value="impersonation">Usurpation d'identité</option><option value="inappropriate">Contenu inapproprié</option><option value="scam">Arnaque ou tromperie</option><option value="other">Autre</option></select></label><label style={{display:'block',fontSize:12,marginTop:10}}>Détails (facultatif)<textarea value={reportDetails} onChange={e=>setReportDetails(e.target.value)} maxLength={2000} rows={4} style={{...fieldStyle,minHeight:90}} placeholder="Décris brièvement le problème…"/></label><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}><button className="follow-button" onClick={()=>setReportTarget(null)}>Annuler</button><button className="publish-button" disabled={reportBusy} onClick={submitAccountReport}>{reportBusy?'Envoi…':'Envoyer le signalement'}</button></div></section></div>}
           {activeNav === 'Paramètres' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div><h1>Mon <span>profil.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Modifie les informations visibles par les autres membres.</p>
