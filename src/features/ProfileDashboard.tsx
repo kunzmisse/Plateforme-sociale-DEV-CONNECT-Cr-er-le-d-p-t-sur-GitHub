@@ -10,6 +10,7 @@ type Props = { userId:string; profileId:string; ownProfile:Profile|null; verifie
 const tabs = [
   {id:'posts',label:'Publications',icon:Grid3X3},
   {id:'reels',label:'Reels',icon:Play},
+  {id:'reposts',label:'Reposts',icon:Users},
   {id:'liked',label:'J’aime',icon:Heart},
   {id:'saved',label:'Enregistrés',icon:Bookmark},
   {id:'gallery',label:'Galerie',icon:ImageIcon},
@@ -21,6 +22,7 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
   const [gallery,setGallery]=useState<Gallery[]>([])
   const [likedPosts,setLikedPosts]=useState<Post[]>([])
   const [savedPosts,setSavedPosts]=useState<Post[]>([])
+  const [repostPosts,setRepostPosts]=useState<Post[]>([])
   const [tab,setTab]=useState<(typeof tabs)[number]['id']>('posts')
   const [counts,setCounts]=useState({posts:0,followers:0,following:0,likes:0})
   const [isFollowing,setIsFollowing]=useState(false)
@@ -80,9 +82,10 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
     if(tab==='reels')return posts.filter(p=>p.media_type==='video')
     if(tab==='liked')return likedPosts
     if(tab==='saved')return savedPosts
+    if(tab==='reposts')return repostPosts
     if(tab==='gallery')return []
     return posts
-  },[posts,likedPosts,savedPosts,tab])
+  },[posts,likedPosts,savedPosts,repostPosts,tab])
 
   async function toggleFollow(){
     if(!supabase||isOwn)return
@@ -131,7 +134,27 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
     setSavedPosts(built)
   }
 
-  useEffect(()=>{if(tab==='liked'&&!isOwn){onNotice('Les J’aime des autres membres ne sont pas affichés.');setTab('posts')}else if(tab==='liked')void loadLiked();else if(tab==='saved')void loadSaved()},[tab])
+  async function loadReposts(){
+    if(!supabase)return
+    const {data,error}=await supabase.from('dc_post_reposts').select('post_id,created_at').eq('user_id',profileId).order('created_at',{ascending:false}).limit(100)
+    if(error){onNotice('Impossible de charger les reposts : '+error.message);return}
+    const ids=(data??[]).map(x=>x.post_id)
+    if(!ids.length){setRepostPosts([]);return}
+    const [{data:rows},{data:likes},{data:comments}]=await Promise.all([
+      supabase.from('dc_posts').select('id,user_id,caption,media_type,media_path,created_at').in('id',ids),
+      supabase.from('dc_likes').select('post_id').in('post_id',ids),
+      supabase.from('dc_comments').select('post_id').in('post_id',ids)
+    ])
+    const ordered=(rows??[]).sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id))
+    const built=await Promise.all(ordered.map(async row=>{
+      let mediaUrl:string|undefined
+      if(row.media_path){const {data}=await supabase!.storage.from(row.media_type==='video'?'dev-connect-videos':'dev-connect-photos').createSignedUrl(row.media_path,3600);mediaUrl=data?.signedUrl}
+      return {...row,mediaUrl,likes:(likes??[]).filter(x=>x.post_id===row.id).length,comments:(comments??[]).filter(x=>x.post_id===row.id).length} as Post
+    }))
+    setRepostPosts(built)
+  }
+
+  useEffect(()=>{if(tab==='liked'&&!isOwn){onNotice('Les J’aime des autres membres ne sont pas affichés.');setTab('posts')}else if(tab==='liked')void loadLiked();else if(tab==='saved')void loadSaved();else if(tab==='reposts')void loadReposts()},[tab,profileId])
 
   return <section className="right-card dc-profile-dashboard">
     <div className="dc-profile-toolbar"><button className="follow-button" onClick={()=>onNavigate('Accueil')}><ArrowLeft size={16}/> Retour</button><span>PROFIL DEV CONNECT</span>{isOwn&&<button className="follow-button" onClick={onEdit}><Settings2 size={15}/> Modifier</button>}</div>
@@ -148,7 +171,7 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
       </div>
     </header>
     <nav className="dc-profile-tabs" aria-label="Contenu du profil">{tabs.filter(t=>(t.id!=='liked'||isOwn)&&(t.id!=='saved'||isOwn)).map(({id,label,icon:Icon})=><button key={id} className={tab===id?'active':''} onClick={()=>setTab(id)}><Icon size={17}/><span>{label}</span></button>)}</nav>
-    {busy?<div className="dc-profile-empty">Chargement du profil…</div>:tab==='gallery'?<div className="dc-profile-grid">{gallery.map(item=><a key={item.id} href={item.url} target="_blank" rel="noreferrer"><img src={item.url} alt={item.caption||'Image de galerie'}/></a>)}{gallery.length===0&&<div className="dc-profile-empty">Aucune image dans la galerie.</div>}</div>:<div className="dc-profile-grid">{displayed.map(post=><button className="dc-profile-post" key={post.id} onClick={()=>onNotice('Publication du '+new Date(post.created_at).toLocaleDateString('fr-FR')+' · '+post.likes+' J’aime · '+post.comments+' commentaires')} title={post.caption||'Publication'}>{post.mediaUrl?(post.media_type==='video'?<><video src={post.mediaUrl} muted playsInline/><span className="dc-profile-post-play"><Play size={19}/></span></>:<img src={post.mediaUrl} alt={post.caption||'Publication'}/>):<span className="dc-profile-text-post">{post.caption||'Publication'}</span>}<span className="dc-profile-post-overlay"><Heart size={14}/> {post.likes} <Users size={14}/> {post.comments}</span></button>)}{displayed.length===0&&<div className="dc-profile-empty">{tab==='reels'?'Aucun Reel pour le moment.':tab==='saved'?'Aucune publication enregistrée.':'Aucune publication pour le moment.'}</div>}</div>}
+    {busy?<div className="dc-profile-empty">Chargement du profil…</div>:tab==='gallery'?<div className="dc-profile-grid">{gallery.map(item=><a key={item.id} href={item.url} target="_blank" rel="noreferrer"><img src={item.url} alt={item.caption||'Image de galerie'}/></a>)}{gallery.length===0&&<div className="dc-profile-empty">Aucune image dans la galerie.</div>}</div>:<div className="dc-profile-grid">{displayed.map(post=><button className="dc-profile-post" key={post.id} onClick={()=>onNotice('Publication du '+new Date(post.created_at).toLocaleDateString('fr-FR')+' · '+post.likes+' J’aime · '+post.comments+' commentaires')} title={post.caption||'Publication'}>{post.mediaUrl?(post.media_type==='video'?<><video src={post.mediaUrl} muted playsInline/><span className="dc-profile-post-play"><Play size={19}/></span></>:<img src={post.mediaUrl} alt={post.caption||'Publication'}/>):<span className="dc-profile-text-post">{post.caption||'Publication'}</span>}<span className="dc-profile-post-overlay"><Heart size={14}/> {post.likes} <Users size={14}/> {post.comments}</span></button>)}{displayed.length===0&&<div className="dc-profile-empty">{tab==='reels'?'Aucun Reel pour le moment.':tab==='saved'?'Aucune publication enregistrée.':tab==='reposts'?'Aucun repost pour le moment.':'Aucune publication pour le moment.'}</div>}</div>}
     <div className="dc-profile-bottom">{isOwn?'Ton profil et tes contenus sont synchronisés avec DEV CONNECT.':'Profil public DEV CONNECT.'}</div>
   </section>
 }
