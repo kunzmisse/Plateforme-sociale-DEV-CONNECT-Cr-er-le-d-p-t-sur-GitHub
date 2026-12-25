@@ -156,8 +156,8 @@ export default function App() {
 
   useEffect(() => {
     if (!supabase || !user) { setAnnouncementItems([]); setReadAnnouncementIds([]); return }
-    void refreshAnnouncements()
-    const timer=window.setInterval(()=>{void refreshAnnouncements()},30000)
+    void refreshAnnouncements();void loadNotifications()
+    const timer=window.setInterval(()=>{void refreshAnnouncements();void loadNotifications()},30000)
     return ()=>window.clearInterval(timer)
   }, [user?.id])
 
@@ -1247,7 +1247,7 @@ export default function App() {
         <button className="mobile-menu icon-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Ouvrir le menu"><Menu size={21} /></button>
         <a className="brand" href="#" onClick={() => setActiveNav('Accueil')}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a>
         <div className="top-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une publication..."/><kbd>⌘ K</kbd></div>
-        <div className="top-actions"><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/>{(announcementItems.length-readAnnouncementIds.length)>0&&<i className="notification-count">{Math.min(announcementItems.length-readAnnouncementIds.length,99)}</i>}</button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> Créer</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
+        <div className="top-actions"><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/>{((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length)>0&&<i className="notification-count">{Math.min((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length,99)}</i>}</button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> Créer</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
       </header>
       {showNotifications&&<section className="right-card" style={{position:'absolute',zIndex:30,top:70,right:24,width:'min(360px,calc(100vw - 32px))',padding:18,boxShadow:'0 12px 40px #0002'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Notifications</strong><button className="icon-button" onClick={()=>setShowNotifications(false)} aria-label="Fermer"><X size={18}/></button></div>
