@@ -863,7 +863,7 @@ export default function App() {
 
   async function loadDirectMessages(conversationId: string) {
     if (!supabase || !user) return
-    const { data, error } = await supabase.from('dc_messages').select('id,sender_id,body,created_at').eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(200)
+    const { data, error } = await supabase.from('dc_messages').select('id,sender_id,body,created_at,reply_to_message_id').eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(200)
     if(error){notify(error.message);return}
     const rawRows=data??[]
     const {data:preferences}=await supabase.from('dc_conversation_settings').select('*').eq('conversation_id',conversationId).eq('user_id',user.id).maybeSingle()
@@ -876,10 +876,22 @@ export default function App() {
       return {...m,mediaUrl:signed?.signedUrl,mediaKind:match[1]}
     }))
     setDirectMessages(rows)
+    const messageIds=rawRows.map(m=>m.id)
+    if(messageIds.length){const {data:reactionRows}=await supabase.from('dc_message_reactions').select('message_id,user_id,reaction').in('message_id',messageIds);const grouped:Record<string,Array<{user_id:string;reaction:string}>>={};(reactionRows??[]).forEach(r=>{grouped[r.message_id]??=[];grouped[r.message_id].push({user_id:r.user_id,reaction:r.reaction})});setMessageReactions(grouped)}else setMessageReactions({})
     const incoming=rows.filter(m=>m.sender_id!==user.id)
     if(incoming.length&&settings.read_receipts){const {data:reads}=await supabase.from('dc_message_reads').select('message_id,read_at').eq('user_id',user.id).in('message_id',incoming.map(m=>m.id));const readSet=new Set((reads??[]).map(r=>r.message_id));const unread=incoming.filter(m=>!readSet.has(m.id));if(unread.length){const {error:readError}=await supabase.from('dc_message_reads').insert(unread.map(m=>({message_id:m.id,user_id:user.id})));if(!readError){const now=new Date().toISOString();setMessageReadIds(ids=>Array.from(new Set([...ids,...unread.map(m=>m.id)])));setMessageReadAt(times=>({...times,...Object.fromEntries(unread.map(m=>[m.id,now]))}))}}}
     const outgoing=rawRows.filter(m=>m.sender_id===user.id)
     if(outgoing.length){const {data:reads}=await supabase.from('dc_message_reads').select('message_id,read_at').in('message_id',outgoing.map(m=>m.id)).neq('user_id',user.id);if(reads){const times=Object.fromEntries(reads.map(r=>[r.message_id,r.read_at]));setMessageReadAt(current=>({...current,...times}));setMessageReadIds(current=>Array.from(new Set([...current,...reads.map(r=>r.message_id)])))}}
+  }
+
+  async function toggleMessageReaction(messageId:string,reaction:string) {
+    if(!supabase||!user)return
+    const existing=(messageReactions[messageId]??[]).find(r=>r.user_id===user.id)
+    const result=existing?.reaction===reaction
+      ? await supabase.from('dc_message_reactions').delete().eq('message_id',messageId).eq('user_id',user.id)
+      : await supabase.from('dc_message_reactions').upsert({message_id:messageId,user_id:user.id,reaction},{onConflict:'message_id,user_id'})
+    if(result.error){notify('Réaction impossible : '+result.error.message);return}
+    setMessageReactions(current=>({...current,[messageId]:[...(current[messageId]??[]).filter(r=>r.user_id!==user.id),...(existing?.reaction===reaction?[]:[{user_id:user.id,reaction}])]}))
   }
 
   async function saveChatSettings(patch:Partial<typeof chatSettings>) {
@@ -897,8 +909,8 @@ export default function App() {
     if(conversation?.request_status==='rejected'||(conversation?.request_status==='pending'&&conversation.requested_by!==user.id)){notify('Cette demande doit être acceptée avant de répondre.');return}
     if(conversation?.request_status==='pending'&&directMessages.length>0){notify('Ta demande a été envoyée. Attends son acceptation avant de renvoyer un message.');return}
     const body = messageDraft.trim()
-    const { error } = await supabase.from('dc_messages').insert({ conversation_id: activeConversation, sender_id: user.id, body })
-    if (error) notify(error.message); else { setMessageDraft(''); await loadDirectMessages(activeConversation) }
+    const { error } = await supabase.from('dc_messages').insert({ conversation_id: activeConversation, sender_id: user.id, body, reply_to_message_id: replyingTo?.id ?? null })
+    if (error) notify(error.message); else { setMessageDraft(''); setReplyingTo(null); await loadDirectMessages(activeConversation) }
   }
   async function sendMessageMedia(file:File,kind:'image'|'audio') {
     if(!supabase||!user||!activeConversation)return
@@ -1503,12 +1515,16 @@ export default function App() {
         {conversations.find(c=>c.id===activeConversation)?.request_status==='pending'&&conversations.find(c=>c.id===activeConversation)?.requested_by===user.id&&directMessages.length>0&&<div className="message-request-info">Demande envoyée. Tu pourras discuter dès son acceptation.</div>}
         {conversations.find(c=>c.id===activeConversation)?.request_status==='rejected'&&<div className="message-request-info">Cette demande de conversation a été refusée.</div>}
 
+        {replyingTo&&<div className="dc-replying-banner"><span>Réponse à : {replyingTo.body.slice(0,100)}</span><button className="follow-button" onClick={()=>setReplyingTo(null)}>Annuler</button></div>}
         <div className="messages-thread" aria-live="polite">
           {directMessages.length===0&&<div className="messages-thread-empty"><span>✉</span><strong>Votre conversation commence ici</strong><small>Envoie un message pour démarrer l'échange.</small></div>}
           {directMessages.map(m=><div key={m.id} className={`message-bubble-row ${m.sender_id===user.id?'mine':'theirs'}`}>
             <div className="message-bubble" style={{fontSize:chatSettings.font_size==='petit'?11:chatSettings.font_size==='grand'?16:13}}>
               {m.mediaUrl?(m.mediaKind==='image'?(chatSettings.media_preview?<img src={m.mediaUrl} alt="Image partagée"/>:<span>Média image</span>):(chatSettings.media_preview?<audio src={m.mediaUrl} controls/>:<span>Note vocale</span>)):m.body}
             </div>
+            {m.reply_to_message_id&&<small className="dc-message-quoted">↪ {directMessages.find(parent=>parent.id===m.reply_to_message_id)?.body||'Message précédent'}</small>}
+            <div className="dc-message-tools"><button onClick={()=>setReplyingTo({id:m.id,body:m.body})}>Répondre</button>{['👍','❤️','😂','😮','🙏'].map(emoji=><button key={emoji} className={(messageReactions[m.id]??[]).some(r=>r.user_id===user.id&&r.reaction===emoji)?'active':''} onClick={()=>void toggleMessageReaction(m.id,emoji)}>{emoji}</button>)}</div>
+            {(messageReactions[m.id]??[]).length>0&&<div className="dc-message-reaction-summary">{Object.entries((messageReactions[m.id]??[]).reduce<Record<string,number>>((acc,r)=>({...acc,[r.reaction]:(acc[r.reaction]??0)+1}),{})).map(([emoji,count])=><span key={emoji}>{emoji} {count}</span>)}</div>}
             {m.sender_id===user.id&&<small className="message-read-status">{messageReadAt[m.id]? `Vu à ${new Date(messageReadAt[m.id]).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}`:messageReadIds.includes(m.id)?'Lu':'Envoyé'}</small>}
           </div>)}
         </div>
