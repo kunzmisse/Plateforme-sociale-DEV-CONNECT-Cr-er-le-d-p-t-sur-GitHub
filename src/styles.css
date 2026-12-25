@@ -853,3 +853,69 @@ html[data-theme="dark"] .story-ring > div { border-color: #1b2635; }
 .chat-call-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:36px;padding:8px 13px}
 .chat-call-button>span:first-child{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:1;font-size:15px}
 .chat-call-button>span+span{display:inline-block;line-height:1.2}
+
+
+/* Mise en page mobile : davantage d'espace et composants lisibles */
+@media (max-width:760px){
+  html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
+  .app-shell{width:100%;min-width:0;overflow-x:clip}
+  .layout{width:100%;max-width:100%;padding:18px 12px calc(88px + env(safe-area-inset-bottom));gap:0}
+  .feed-column,.feed-column>*,main,.right-card,.stories-card,.composer-card,.post-card{min-width:0;max-width:100%}
+  .welcome-row{margin:4px 2px 18px;align-items:flex-start;gap:12px}
+  .welcome-row>div{min-width:0;flex:1}
+  .welcome-row h1{font-size:clamp(23px,6vw,28px);line-height:1.16;overflow-wrap:anywhere}
+  .welcome-row p{max-width:none;font-size:12px;line-height:1.55}
+  .stories-card,.composer-card,.post-card{border-radius:15px;margin-bottom:14px}
+  .stories-card{padding:16px 14px}
+  .stories-row{gap:18px;padding:18px 2px 5px}
+  .story{min-width:54px;font-size:10px}
+  .story-ring{width:52px;height:52px}
+  .composer-card{padding:16px 14px}
+  .composer-top{gap:10px}
+  .composer-top textarea{font-size:14px;line-height:1.5;min-height:64px}
+  .composer-bottom{gap:12px;align-items:center;flex-wrap:wrap;padding-top:13px}
+  .composer-tools{gap:16px;flex-wrap:wrap}
+  .composer-tools button{font-size:11px;gap:7px;min-height:36px}
+  .composer-tools button svg{width:18px;height:18px}
+  .publish-button{min-height:40px;padding:10px 14px;font-size:12px}
+  .feed-tabs{height:auto;min-height:46px;gap:18px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+  .feed-tabs::-webkit-scrollbar{display:none}
+  .feed-tabs button{flex:0 0 auto;min-height:44px;font-size:12px}
+  .posts-list{gap:16px}
+  .post-card{padding:16px 14px 14px}
+  .post-head{gap:11px}
+  .post-author strong{font-size:13px}
+  .post-author>span{font-size:11px}
+  .post-copy{font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+  .post-tags{gap:12px;flex-wrap:wrap}
+  .post-tags button{font-size:11px}
+  .post-image{max-height:none;max-width:100%;margin:14px 0;border-radius:12px}
+  .post-actions{gap:clamp(10px,4vw,18px);justify-content:space-between;flex-wrap:wrap;padding-top:13px}
+  .post-actions button{font-size:11px;gap:6px;min-height:34px}
+  .mobile-bottom-nav{height:calc(66px + env(safe-area-inset-bottom));padding:7px 4px env(safe-area-inset-bottom)}
+  .mobile-bottom-nav button{min-width:0;flex:1;gap:5px;font-size:9px}
+  .mobile-bottom-nav button svg{width:21px;height:21px}
+  .mobile-bottom-nav button:nth-child(3){width:44px;height:44px;flex:0 0 44px}
+  .toast{left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:none;transform:none;justify-content:space-between;gap:10px;line-height:1.45}
+  .live-room-card,.live-participant-card,.announcement-item{min-width:0;overflow-wrap:anywhere}
+  .live-room-card .live-join-button{min-width:0}
+  .live-controls{width:100%;gap:9px}
+  .live-control-button,.live-leave-button{flex:1;min-width:0;padding:11px 10px}
+  .live-participant-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .story-viewer-backdrop{padding:10px}
+  .story-viewer{width:100%;max-height:calc(100dvh - 20px);padding:12px;gap:10px}
+  input,textarea,select{max-width:100%}
+  button{touch-action:manipulation}
+}
+@media (max-width:390px){
+  .layout{padding-left:10px;padding-right:10px}
+  .topbar{padding-left:11px;padding-right:11px;gap:9px}
+  .brand{font-size:13px;letter-spacing:-.4px}
+  .top-search{max-width:min(34vw,125px)}
+  .welcome-row h1{font-size:23px}
+  .stories-card,.composer-card,.post-card{padding-left:12px;padding-right:12px}
+  .composer-tools{gap:12px}
+  .composer-tools button{font-size:10px}
+  .post-actions{gap:8px}
+  .post-actions button{font-size:10px}
+}
