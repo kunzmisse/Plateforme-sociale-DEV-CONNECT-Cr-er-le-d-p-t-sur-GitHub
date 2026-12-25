@@ -586,3 +586,83 @@ button, a { overflow-wrap: anywhere; }
   .dc-profile-stats { gap: 12px 18px; }
   .dc-profile-grid { gap: 3px; }
 }
+
+
+/* Final visual polish: consistent form rhythm, spacing and overflow safety */
+:root {
+  --dc-control-gap: 10px;
+  --dc-section-gap: 18px;
+}
+html { scroll-behavior: smooth; }
+body { line-height: 1.5; }
+main { min-width: 0; }
+main > section,
+main > .right-card,
+main > .dc-advanced-page,
+main > .dc-member-features,
+main > .dc-studio-page,
+main > .dc-profile-dashboard {
+  min-width: 0;
+  max-width: 100%;
+}
+label:has(> input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), > textarea, > select) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+label:has(> input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), > textarea, > select) > input,
+label:has(> input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), > textarea, > select) > textarea,
+label:has(> input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), > textarea, > select) > select {
+  width: 100%;
+  min-width: 0;
+  margin: 0 !important;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+textarea, select {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.5;
+}
+textarea { resize: vertical; }
+form, .dc-feature-create, .dc-row-between, .live-controls {
+  min-width: 0;
+}
+form { display: grid; gap: var(--dc-control-gap); }
+form label { margin: 0; }
+form button { justify-self: start; max-width: 100%; }
+button { min-height: 34px; }
+button:disabled { cursor: not-allowed; }
+.right-card > * + * { margin-top: 10px; }
+.right-card > .eyebrow + h1,
+.right-card > .eyebrow + h2 { margin-top: 8px; }
+.right-card p { line-height: 1.65; overflow-wrap: anywhere; }
+.right-card input, .right-card textarea, .right-card select { box-sizing: border-box; }
+.right-card .publish-button { margin-top: 12px; }
+.post-card, .right-card, .composer-card, .stories-card,
+.dc-advanced-page, .dc-member-features, .dc-studio-panel,
+.dc-community-roles, .dc-profile-customize {
+  overflow-wrap: anywhere;
+}
+.post-actions { row-gap: 8px; }
+.post-actions button { white-space: normal; }
+@media (max-width: 760px) {
+  .topbar { gap: 8px; }
+  .layout { gap: 16px; }
+  .feed-column > * { min-width: 0; }
+  .composer-bottom { align-items: center; }
+  .composer-tools { min-width: 0; }
+  .composer-tools button { min-height: 36px; }
+  .right-card, .post-card, .composer-card, .stories-card { margin-bottom: 14px; }
+  .dc-feature-tabs, .dc-profile-tabs, .feed-tabs { overscroll-behavior-x: contain; }
+  .dc-feature-create > *, .dc-row-between > * { min-width: 0; }
+  .story-viewer { width: min(100%, 440px); max-width: calc(100vw - 20px); }
+}
+@media (max-width: 420px) {
+  .right-card, .post-card, .composer-card, .stories-card { border-radius: 12px; }
+  .right-card { padding: 13px !important; }
+  .dc-feature-create > * { flex-basis: 100%; }
+  .dc-studio-panel-head { align-items: flex-start; }
+  .dc-studio-panel-head select { max-width: 100%; }
+}
