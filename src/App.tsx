@@ -1178,8 +1178,8 @@ export default function App() {
       }else if(signal.type==='answer'&&current?.id===signal.callId&&privatePeerRef.current&&!privatePeerRef.current.remoteDescription){
         try{
           await privatePeerRef.current.setRemoteDescription(new RTCSessionDescription(signal.sdp))
-          const queued=[...privateCallIceQueueRef.current.splice(0),...(privateCallPendingIceRef.current.get(current.id)||[])]
-          privateCallPendingIceRef.current.delete(current.id)
+          const queued=[...privateCallIceQueueRef.current.splice(0),...(privateCallPendingIceRef.current.get(signal.callId)||[])]
+          privateCallPendingIceRef.current.delete(signal.callId)
           for(const candidate of queued){try{await privatePeerRef.current.addIceCandidate(new RTCIceCandidate(candidate))}catch{}}
         }catch{notify('Réponse d’appel invalide.');closePrivateCall()}
       }else if(signal.type==='candidate'){
