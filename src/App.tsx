@@ -7,6 +7,7 @@ import {
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import PersonalSpace from './features/PersonalSpace'
+import AdvancedSpaces from './features/AdvancedSpaces'
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -1512,6 +1513,7 @@ export default function App() {
               saved: savedPostIds.length
             }}
           />}
+          {['Profil avancé','Découverte avancée','Collections','Notifications avancées','Confidentialité avancée','Création avancée','Mon activité'].includes(activeNav) && <AdvancedSpaces page={activeNav} userId={user.id} onNavigate={setActiveNav} />}
           {activeNav === 'Paramètres' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div><h1>Mon <span>profil.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Modifie les informations visibles par les autres membres.</p>
