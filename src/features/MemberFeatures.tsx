@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Award, Cake, Eye, Gift, Globe, Link2, Lock, Plus, Users, X } from 'lucide-react'
+import { Award, Cake, Eye, Gift, Globe, Link2, Plus, Users, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props = { userId:string; onlineUserIds:string[]; onNavigate:(page:string)=>void; onNotice:(message:string)=>void }
+type Props = { userId:string; onlineUserIds:string[]; isAdmin:boolean; onNavigate:(page:string)=>void; onNotice:(message:string)=>void }
 type Person = { id:string; username:string|null; display_name:string }
 type Circle = { id:string; owner_id:string; name:string; description:string }
 type Badge = { id:string; name:string; description:string; icon:string }
@@ -14,7 +14,7 @@ const primary:React.CSSProperties={border:0,borderRadius:9,padding:'10px 13px',b
 const soft:React.CSSProperties={border:'1px solid #eadfd6',borderRadius:9,padding:'9px 12px',background:'#fff',fontSize:12,cursor:'pointer'}
 const muted:React.CSSProperties={fontSize:12,color:'#92847b'}
 
-export default function MemberFeatures({userId,onlineUserIds,onNavigate,onNotice}:Props){
+export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,onNotice}:Props){
   const [tab,setTab]=useState<'visits'|'circles'|'badges'|'birthday'|'mini'>('visits')
   const [visits,setVisits]=useState<Array<{viewer_id:string;visited_at:string;person?:Person}>>([])
   const [circles,setCircles]=useState<Circle[]>([])
@@ -200,7 +200,7 @@ export default function MemberFeatures({userId,onlineUserIds,onNavigate,onNotice
   return <section className="right-card dc-member-features">
     <div className="eyebrow">DEV CONNECT · FONCTIONNALITÉS MEMBRES</div>
     <h1>Plus de <span>connexions.</span></h1>
-    <p style={muted}>Des outils pour découvrir, partager et valoriser la communauté.</p>
+    <p style={muted}>Des outils pour découvrir, partager et valoriser la communauté. <strong>{onlineUserIds.length} membre(s) en ligne</strong></p>
     <div className="dc-feature-tabs">
       {([{id:'visits',label:'Visites',icon:Eye},{id:'circles',label:'Cercles',icon:Users},{id:'badges',label:'Badges',icon:Award},{id:'birthday',label:'Anniversaires',icon:Cake},{id:'mini',label:'Mini-page',icon:Globe}] as const).map(item=><button key={item.id} className={tab===item.id?'active':''} onClick={()=>setTab(item.id)}><item.icon size={15}/>{item.label}</button>)}
       <button onClick={()=>onNavigate('Collections')}>Collections</button><button onClick={()=>onNavigate('Création avancée')}>Sondages</button><button onClick={()=>onNavigate('Mon activité')}>Activité</button>
@@ -218,7 +218,7 @@ export default function MemberFeatures({userId,onlineUserIds,onNavigate,onNotice
 
     {tab==='mini'&&<section style={card}><div className="dc-row-between"><div><h2>Ta mini-page publique</h2><p style={muted}>Un petit espace partageable pour présenter tes liens et tes projets.</p></div><Globe size={20}/></div><label style={{display:'block',fontSize:12}}>Titre<input value={miniTitle} onChange={e=>setMiniTitle(e.target.value)} maxLength={80} style={field} placeholder="Mon univers"/></label><label style={{display:'block',fontSize:12}}>Adresse personnalisée<input value={miniSlug} onChange={e=>setMiniSlug(e.target.value)} maxLength={31} style={field} placeholder="mon-espace"/></label><label style={{display:'block',fontSize:12}}>Présentation<textarea value={miniBio} onChange={e=>setMiniBio(e.target.value)} maxLength={500} rows={3} style={field}/></label><label style={{display:'block',fontSize:12}}>Thème<select value={miniTheme} onChange={e=>setMiniTheme(e.target.value)} style={field}><option value="orange">Orange</option><option value="violet">Violet</option><option value="blue">Bleu</option><option value="mint">Menthe</option><option value="dark">Sombre</option></select></label><h3 style={{marginTop:18}}>Liens</h3>{miniLinks.map((link,i)=><div className="dc-feature-create" key={i}><input value={link.label} onChange={e=>setMiniLinks(v=>v.map((x,j)=>j===i?{...x,label:e.target.value}:x))} placeholder="Nom du lien" style={field}/><input value={link.url} onChange={e=>setMiniLinks(v=>v.map((x,j)=>j===i?{...x,url:e.target.value}:x))} placeholder="https://…" style={field}/><button style={soft} onClick={()=>setMiniLinks(v=>v.filter((_,j)=>j!==i))}><X size={14}/></button></div>)}{miniLinks.length<8&&<button style={soft} onClick={()=>setMiniLinks(v=>[...v,{label:'',url:''}])}><Plus size={14}/> Ajouter un lien</button>}<label style={{display:'flex',gap:9,alignItems:'center',fontSize:12,marginTop:16}}><input type="checkbox" checked={miniPublished} onChange={e=>setMiniPublished(e.target.checked)}/> Publier ma mini-page</label><button style={{...primary,marginTop:12}} disabled={busy} onClick={()=>void saveMini()}>{busy?'Enregistrement…':'Enregistrer la mini-page'}</button>{mini&&<div style={{marginTop:14,padding:12,background:'#fff7f0',borderRadius:10}}><div style={{fontSize:11,color:'#92847b'}}>Lien de partage</div><a href={sharedUrl} target="_blank" rel="noreferrer">{sharedUrl}</a><button style={{...soft,marginLeft:8}} onClick={()=>{void navigator.clipboard?.writeText(sharedUrl);onNotice('Lien copié.')}}><Link2 size={13}/> Copier</button></div>}</section>}
 
-    {tab==='badges'&&<section style={card}><div className="dc-row-between"><strong>Outils de récompense</strong><Gift size={18}/></div><p style={muted}>L’attribution est réservée à l’équipe de modération.</p><AdminAwardForm isAdmin={false} awardUsername={awardUsername} setAwardUsername={setAwardUsername} awardBadge={awardBadge} setAwardBadge={setAwardBadge} badges={badges} onAward={awardBadge}/></section>}
+    {tab==='badges'&&<section style={card}><div className="dc-row-between"><strong>Outils de récompense</strong><Gift size={18}/></div><p style={muted}>L’attribution est réservée à l’équipe de modération.</p><AdminAwardForm isAdmin={isAdmin} awardUsername={awardUsername} setAwardUsername={setAwardUsername} awardBadge={awardBadge} setAwardBadge={setAwardBadge} badges={badges} onAward={awardBadge}/></section>}
   </section>
 }
 
