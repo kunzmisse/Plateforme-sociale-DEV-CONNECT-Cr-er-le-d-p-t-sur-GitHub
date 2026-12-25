@@ -37,7 +37,7 @@ export default function CommunitySuite({userId,onNotice,onNavigate}:{userId:stri
 
  const load=async()=>{
   if(!supabase)return
-  const jobs:Record<string,Promise<any>>={
+  const jobs:Record<string,any>={
    questions:supabase.from('dc_profile_questions').select('*').or('profile_id.eq.'+userId+',asker_id.eq.'+userId).order('created_at',{ascending:false}),
    challenges:supabase.from('dc_community_challenges').select('*').order('created_at',{ascending:false}).limit(50),
    challengeEntries:supabase.from('dc_challenge_entries').select('*').eq('user_id',userId),
