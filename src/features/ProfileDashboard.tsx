@@ -27,6 +27,8 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
   const [counts,setCounts]=useState({posts:0,followers:0,following:0,likes:0})
   const [isFollowing,setIsFollowing]=useState(false)
   const [busy,setBusy]=useState(true)
+  const [profileStyle,setProfileStyle]=useState({banner_url:'',accent_color:'#ff812e',profile_link:''})
+  const [styleBusy,setStyleBusy]=useState(false)
   const isOwn=profileId===userId
 
   useEffect(()=>{
@@ -46,6 +48,7 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
       if(!alive)return
       const currentProfile=(p.data as Profile|null)??(isOwn?ownProfile:null)
       setProfile(currentProfile)
+      if(isOwn){const {data:style}=await supabase.from('dc_profile_customizations').select('banner_url,accent_color,profile_link').eq('user_id',userId).maybeSingle();if(alive&&style)setProfileStyle({banner_url:style.banner_url??'',accent_color:style.accent_color??'#ff812e',profile_link:style.profile_link??''})}
       setIsFollowing(!!followState.data)
       const rows=postRows.data??[]
       const ids=rows.map(x=>x.id)
@@ -86,6 +89,18 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
     if(tab==='gallery')return []
     return posts
   },[posts,likedPosts,savedPosts,repostPosts,tab])
+
+  async function saveProfileStyle(){
+    if(!supabase||!isOwn||styleBusy)return
+    const banner=profileStyle.banner_url.trim(),link=profileStyle.profile_link.trim()
+    if(banner&&!/^https?:\\/\\//i.test(banner)){onNotice('La bannière doit être une URL http(s).');return}
+    if(link&&!/^https?:\\/\\//i.test(link)){onNotice('Le lien du profil doit être une URL http(s).');return}
+    setStyleBusy(true)
+    const {error}=await supabase.from('dc_profile_customizations').upsert({user_id:userId,banner_url:banner||null,accent_color:profileStyle.accent_color,profile_link:link||null,updated_at:new Date().toISOString()},{onConflict:'user_id'})
+    setStyleBusy(false)
+    if(error){onNotice('Personnalisation non enregistrée : '+error.message);return}
+    onNotice('Personnalisation du profil enregistrée.')
+  }
 
   async function toggleFollow(){
     if(!supabase||isOwn)return
@@ -158,9 +173,9 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
 
   return <section className="right-card dc-profile-dashboard">
     <div className="dc-profile-toolbar"><button className="follow-button" onClick={()=>onNavigate('Accueil')}><ArrowLeft size={16}/> Retour</button><span>PROFIL DEV CONNECT</span>{isOwn&&<button className="follow-button" onClick={onEdit}><Settings2 size={15}/> Modifier</button>}</div>
-    <header className="dc-profile-hero">
+    <header className="dc-profile-hero" style={{borderRadius:14,background:profileStyle.banner_url?`linear-gradient(90deg,#ffffffed,#ffffffc9),url(${profileStyle.banner_url}) center/cover`:undefined}}>
       <div className="dc-profile-avatar">{(profile?.display_name||'DC').slice(0,2).toUpperCase()}</div>
-      <div className="dc-profile-identity"><h1>{profile?.display_name||'Profil membre'} {verified&&<span className="verified-badge">✓</span>}</h1><p>@{profile?.username||'membre'}</p>{profile?.bio&&<div className="dc-profile-bio">{profile.bio}</div>}
+      <div className="dc-profile-identity"><h1 style={{color:profileStyle.accent_color}}>{profile?.display_name||'Profil membre'} {verified&&<span className="verified-badge">✓</span>}</h1><p>@{profile?.username||'membre'}</p>{profile?.bio&&<div className="dc-profile-bio">{profile.bio}</div>}
         <div className="dc-profile-stats">
           <div><strong>{counts.posts}</strong><span>Publications</span></div>
           <div><strong>{counts.followers}</strong><span>Abonnés</span></div>
@@ -170,6 +185,7 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
         {!isOwn&&<button className={isFollowing?'follow-button':'publish-button'} onClick={()=>void toggleFollow()}>{isFollowing?'Abonné':'Suivre'}</button>}
       </div>
     </header>
+    {isOwn&&<section className="dc-profile-customize"><div><strong>Personnaliser mon profil</strong><p>Choisis une bannière, une couleur d’accent et un lien public.</p></div><label>Bannière (URL d’image)<input value={profileStyle.banner_url} onChange={e=>setProfileStyle(v=>({...v,banner_url:e.target.value}))} placeholder="https://…"/></label><div className="dc-profile-customize-row"><label>Couleur d’accent<input type="color" value={profileStyle.accent_color} onChange={e=>setProfileStyle(v=>({...v,accent_color:e.target.value}))}/></label><label>Lien public<input value={profileStyle.profile_link} onChange={e=>setProfileStyle(v=>({...v,profile_link:e.target.value}))} placeholder="https://…"/></label></div><button className="publish-button" disabled={styleBusy} onClick={()=>void saveProfileStyle()}>{styleBusy?'Enregistrement…':'Enregistrer la personnalisation'}</button>{profileStyle.profile_link&&/^https?:\/\//i.test(profileStyle.profile_link)&&<a href={profileStyle.profile_link} target="_blank" rel="noreferrer">Ouvrir mon lien public ↗</a>}</section>}
     <nav className="dc-profile-tabs" aria-label="Contenu du profil">{tabs.filter(t=>(t.id!=='liked'||isOwn)&&(t.id!=='saved'||isOwn)).map(({id,label,icon:Icon})=><button key={id} className={tab===id?'active':''} onClick={()=>setTab(id)}><Icon size={17}/><span>{label}</span></button>)}</nav>
     {busy?<div className="dc-profile-empty">Chargement du profil…</div>:tab==='gallery'?<div className="dc-profile-grid">{gallery.map(item=><a key={item.id} href={item.url} target="_blank" rel="noreferrer"><img src={item.url} alt={item.caption||'Image de galerie'}/></a>)}{gallery.length===0&&<div className="dc-profile-empty">Aucune image dans la galerie.</div>}</div>:<div className="dc-profile-grid">{displayed.map(post=><button className="dc-profile-post" key={post.id} onClick={()=>onNotice('Publication du '+new Date(post.created_at).toLocaleDateString('fr-FR')+' · '+post.likes+' J’aime · '+post.comments+' commentaires')} title={post.caption||'Publication'}>{post.mediaUrl?(post.media_type==='video'?<><video src={post.mediaUrl} muted playsInline/><span className="dc-profile-post-play"><Play size={19}/></span></>:<img src={post.mediaUrl} alt={post.caption||'Publication'}/>):<span className="dc-profile-text-post">{post.caption||'Publication'}</span>}<span className="dc-profile-post-overlay"><Heart size={14}/> {post.likes} <Users size={14}/> {post.comments}</span></button>)}{displayed.length===0&&<div className="dc-profile-empty">{tab==='reels'?'Aucun Reel pour le moment.':tab==='saved'?'Aucune publication enregistrée.':tab==='reposts'?'Aucun repost pour le moment.':'Aucune publication pour le moment.'}</div>}</div>}
     <div className="dc-profile-bottom">{isOwn?'Ton profil et tes contenus sont synchronisés avec DEV CONNECT.':'Profil public DEV CONNECT.'}</div>
