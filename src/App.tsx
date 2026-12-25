@@ -1214,6 +1214,13 @@ export default function App() {
   }, [activeNav, user])
 
   useEffect(()=>{
+    if(!supabase||!user||activeNav!=='Messages'||!activeConversation)return
+    void loadDirectMessages(activeConversation)
+    const timer=window.setInterval(()=>void loadDirectMessages(activeConversation),5000)
+    return ()=>window.clearInterval(timer)
+  },[activeConversation,activeNav,user?.id])
+
+  useEffect(()=>{
     if(!supabase||!user||activeNav!=='Messages')return
     const client=supabase
     const channel=client.channel('dc-online-presence',{config:{presence:{key:user.id}}})
