@@ -17,18 +17,6 @@ import AdminControlCenter from './features/AdminControlCenter'
 import PublicLanding from './features/PublicLanding'
 import { translateDocument } from './lib/i18n'
 
-const liveIceServers: RTCIceServer[] = (() => {
-  const env = import.meta.env as Record<string, string | undefined>
-  const turnUrls = (env.VITE_TURN_URLS || '').split(/[;,]/).map(value => value.trim()).filter(Boolean)
-  const turnUsername = env.VITE_TURN_USERNAME?.trim()
-  const turnCredential = env.VITE_TURN_CREDENTIAL?.trim()
-  const servers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
-  if (turnUrls.length && turnUsername && turnCredential) {
-    servers.push({ urls: turnUrls, username: turnUsername, credential: turnCredential })
-  }
-  return servers
-})()
-
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
   id: string; user_id: string; caption: string; media_type: 'text' | 'image' | 'video';
@@ -177,6 +165,7 @@ export default function App() {
   const [liveMuted, setLiveMuted] = useState(false)
   const [liveCameraOn, setLiveCameraOn] = useState(true)
   const peerConnections = useRef<Map<string,RTCPeerConnection>>(new Map())
+  const liveIceServersRef = useRef<RTCIceServer[]>([{ urls: 'stun:stun.turnix.io:3478' }])
   const pendingLiveIce = useRef<Map<string,RTCIceCandidateInit[]>>(new Map())
   const localLiveStreamRef = useRef<MediaStream | null>(null)
   const liveChannel = useRef<any>(null)
@@ -188,6 +177,20 @@ export default function App() {
   const [isRecordingVoice,setIsRecordingVoice]=useState(false)
 
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
+
+  async function loadLiveIceServers() {
+    if (!supabase) throw new Error('Service de connexion indisponible.')
+    const { data, error } = await supabase.auth.getSession()
+    if (error || !data.session?.access_token) throw new Error('Reconnecte-toi pour activer le relais audio.')
+    const response = await fetch('/api/turn-credentials', {
+      headers: { Authorization: 'Bearer ' + data.session.access_token }
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok || !Array.isArray(payload.iceServers) || payload.iceServers.length === 0) {
+      throw new Error(payload.error || 'Impossible de récupérer les paramètres du relais audio.')
+    }
+    liveIceServersRef.current = payload.iceServers as RTCIceServer[]
+  }
 
   useEffect(()=>{
     document.documentElement.dataset.theme=darkMode?'dark':'light'
@@ -1187,7 +1190,8 @@ export default function App() {
   function getLivePeer(roomId: string, remoteId: string) {
     const existing = peerConnections.current.get(remoteId)
     if (existing) return existing
-    const pc = new RTCPeerConnection({ iceServers: liveIceServers, iceTransportPolicy: 'all' })
+    const iceServers = liveIceServersRef.current
+    const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: 'all' })
     localLiveStreamRef.current?.getTracks().forEach(track => pc.addTrack(track, localLiveStreamRef.current!))
     pc.onicecandidate = event => {
       if (event.candidate) void sendLiveSignal(roomId, remoteId, 'ice', event.candidate.toJSON())
@@ -1198,7 +1202,7 @@ export default function App() {
     }
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') {
-        setLiveMediaError(liveIceServers.length > 1 ? 'La connexion audio a échoué malgré le serveur relais. Vérifie la disponibilité du service TURN et les identifiants.' : 'La connexion audio a échoué : aucun serveur relais TURN n’est configuré. Ajoute VITE_TURN_URLS, VITE_TURN_USERNAME et VITE_TURN_CREDENTIAL dans Vercel pour les réseaux qui bloquent la connexion directe.')
+        setLiveMediaError('La connexion audio du LIVE a échoué. Vérifie le réseau des participants puis réessaie de rejoindre le direct.')
       }
     }
     peerConnections.current.set(remoteId, pc)
@@ -1249,6 +1253,14 @@ export default function App() {
       return false
     }
     setLiveMediaError('')
+    try {
+      await loadLiveIceServers()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Relais audio indisponible.'
+      setLiveMediaError(message)
+      notify(message)
+      return false
+    }
     let stream: MediaStream
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Le micro nécessite un navigateur compatible et une connexion HTTPS.')
