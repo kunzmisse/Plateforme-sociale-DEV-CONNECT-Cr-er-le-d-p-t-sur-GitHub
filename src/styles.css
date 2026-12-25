@@ -427,3 +427,5 @@
  .dc-community-role-row{align-items:flex-start}
  .dc-profile-customize-row{grid-template-columns:1fr}
 }
+
+.dc-profile-public-link{display:inline-block;margin:4px 0 12px;color:#d87532;font-size:12px;text-decoration:none}
