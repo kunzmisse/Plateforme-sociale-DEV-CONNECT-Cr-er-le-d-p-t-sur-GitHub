@@ -93,8 +93,8 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
   async function saveProfileStyle(){
     if(!supabase||!isOwn||styleBusy)return
     const banner=profileStyle.banner_url.trim(),link=profileStyle.profile_link.trim()
-    if(banner&&!/^https?:\\/\\//i.test(banner)){onNotice('La bannière doit être une URL http(s).');return}
-    if(link&&!/^https?:\\/\\//i.test(link)){onNotice('Le lien du profil doit être une URL http(s).');return}
+    if(banner&&!(banner.startsWith('https://')||banner.startsWith('http://'))){onNotice('La bannière doit être une URL http(s).');return}
+    if(link&&!(link.startsWith('https://')||link.startsWith('http://'))){onNotice('Le lien du profil doit être une URL http(s).');return}
     setStyleBusy(true)
     const {error}=await supabase.from('dc_profile_customizations').upsert({user_id:userId,banner_url:banner||null,accent_color:profileStyle.accent_color,profile_link:link||null,updated_at:new Date().toISOString()},{onConflict:'user_id'})
     setStyleBusy(false)
