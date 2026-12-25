@@ -536,7 +536,7 @@ export default function App() {
     const {error}=await supabase.from('dc_announcements').insert({author_id:user.id,title,message})
     setAnnouncementBusy(false)
     if(error){notify('Envoi impossible : '+error.message);return}
-    setAnnouncementTitle('');setAnnouncementMessage('');notify('Notification envoyée à tous les membres.');await loadNotifications()
+    setAnnouncementTitle('');setAnnouncementMessage('');notify('Notification envoyée à tous les membres.');await loadNotifications();await refreshAdminAudit()
   }
   async function deleteOwnPost(post:Post) {
     if(!supabase||!user||(post.user_id!==user.id&&!isAdmin))return
@@ -796,8 +796,8 @@ export default function App() {
 
   async function respondToConversation(conversationId:string, decision:'accepted'|'rejected') {
     if(!supabase||!user)return
-    const {error}=await supabase.from('dc_conversations').update({request_status:decision,responded_at:new Date().toISOString()}).eq('id',conversationId).eq('request_status','pending')
-    if(error){notify('Réponse à la demande impossible : '+error.message);return}
+    const {data,error}=await supabase.from('dc_conversations').update({request_status:decision,responded_at:new Date().toISOString()}).eq('id',conversationId).eq('request_status','pending').select('id').maybeSingle()
+    if(error||!data){notify('Réponse à la demande impossible : '+(error?.message||'La demande a déjà été traitée.'));return}
     await loadConversations()
     if(decision==='accepted'){setActiveConversation(conversationId);await loadDirectMessages(conversationId);notify('Demande acceptée. Vous pouvez maintenant discuter.')}
     else {setActiveConversation(null);setDirectMessages([]);notify('Demande de conversation refusée.')}
