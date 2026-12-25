@@ -1122,9 +1122,10 @@ export default function App() {
 
   useEffect(()=>{
     if(!supabase||!user||activeNav!=='Messages')return
-    const channel=supabase.channel('dc-online-presence',{config:{presence:{key:user.id}}})
+    const client=supabase
+    const channel=client.channel('dc-online-presence',{config:{presence:{key:user.id}}})
     channel.on('presence',{event:'sync'},()=>setOnlineUserIds(Object.keys(channel.presenceState()))).subscribe(status=>{if(status==='SUBSCRIBED')void channel.track({user_id:user.id,online_at:new Date().toISOString()})})
-    return ()=>{void supabase.removeChannel(channel)}
+    return ()=>{void client.removeChannel(channel)}
   },[user?.id,activeNav])
 
   useEffect(() => {
