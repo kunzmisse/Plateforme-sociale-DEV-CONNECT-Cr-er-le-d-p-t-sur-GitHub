@@ -542,7 +542,7 @@ export default function App() {
     const {error}=await supabase.from('dc_notifications').update({read_at:now}).eq('user_id',user.id).is('read_at',null)
     if(error){notify('Mise à jour des notifications impossible : '+error.message);return}
     const unreadAnnouncements=announcementItems.filter(item=>!readAnnouncementIds.includes(item.id)).map(item=>({announcement_id:item.id,user_id:user.id}))
-    if(unreadAnnouncements.length){const {error:announcementError}=await supabase.from('dc_announcement_reads').upsert(unreadAnnouncements,{onConflict:'announcement_id,user_id'});if(announcementError){notify('Certaines annonces restent non lues : '+announcementError.message);return}}
+    if(unreadAnnouncements.length){const {error:announcementError}=await supabase.from('dc_announcement_reads').insert(unreadAnnouncements);if(announcementError){notify('Certaines annonces restent non lues : '+announcementError.message);return}}
     setReadAnnouncementIds(ids=>Array.from(new Set([...ids,...unreadAnnouncements.map(x=>x.announcement_id)])))
     setSmartNotifications(rows=>rows.map(row=>({...row,read_at:row.read_at||now})))
   }
@@ -1332,7 +1332,7 @@ export default function App() {
     const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{const video=entry.target as HTMLVideoElement;if(entry.isIntersecting)void video.play().catch(()=>{});else video.pause()}),{threshold:0.65})
     videos.forEach(video=>observer.observe(video))
     return ()=>{observer.disconnect();videos.forEach(video=>video.pause())}
-  },[activeNav,posts.length])
+  },[activeNav,posts.length,reelMode,query])
 
   useEffect(() => {
     if (!activeConversation || activeNav !== 'Messages') return
@@ -1360,7 +1360,7 @@ export default function App() {
   }, [activeLiveRoom, activeNav])
 
   const filteredSmartNotifications = smartNotifications.filter(item=>notificationFilter==='all'||!item.read_at)
-  const visibleReels = posts.filter(p=>p.media_type==='video'&&p.mediaUrl&&(reelMode!=='following'||following.includes(p.user_id)||p.user_id===user?.id)).sort((a,b)=>reelMode==='popular'?b.likes-a.likes:new Date(b.created_at).getTime()-new Date(a.created_at).getTime())
+  const visibleReels = posts.filter(p=>p.media_type==='video'&&p.mediaUrl&&(!query||`${p.profile?.display_name??''} ${p.caption}`.toLowerCase().includes(query.toLowerCase()))&&(reelMode!=='following'||following.includes(p.user_id)||p.user_id===user?.id)).sort((a,b)=>reelMode==='popular'?b.likes-a.likes:new Date(b.created_at).getTime()-new Date(a.created_at).getTime())
   const filteredPosts = posts.filter(post => `${post.profile?.display_name ?? ''} ${post.caption}`.toLowerCase().includes(query.toLowerCase()))
   const visiblePosts=(activeNav==='Enregistrés'?filteredPosts.filter(p=>p.saved):(activeNav==='Vidéos'||activeNav==='Reels')?filteredPosts.filter(p=>p.media_type==='video'):feedMode==='following'?filteredPosts.filter(p=>following.includes(p.user_id)||p.user_id===user?.id):filteredPosts).sort((a,b)=>feedMode==='popular'?b.likes-a.likes:new Date(b.created_at).getTime()-new Date(a.created_at).getTime())
   const orderedVisiblePosts=[...visiblePosts].sort((a,b)=>{
