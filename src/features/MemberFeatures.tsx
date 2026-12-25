@@ -30,7 +30,7 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
   const [badges,setBadges]=useState<Badge[]>([])
   const [earned,setEarned]=useState<Array<{badge_id:string;awarded_at:string;note:string}>>([])
   const [awardUsername,setAwardUsername]=useState('')
-  const [awardBadge,setAwardBadge]=useState('')
+  const [awardBadgeId,setAwardBadgeId]=useState('')
   const [birthday,setBirthday]=useState('')
   const [birthdayVisibility,setBirthdayVisibility]=useState('private')
   const [birthdayRows,setBirthdayRows]=useState<Array<{user_id:string;birth_date:string;show_year:boolean;person?:Person}>>([])
@@ -153,12 +153,12 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
     await loadCircleDetails(activeCircle)
   }
   async function awardBadge(){
-    if(!supabase||!awardUsername.trim()||!awardBadge)return
+    if(!supabase||!awardUsername.trim()||!awardBadgeId)return
     const {data:person}=await supabase.from('dc_profiles').select('id,username,display_name').eq('username',awardUsername.trim().replace(/^@/,'')).maybeSingle()
     if(!person){onNotice('Membre introuvable.');return}
-    const {error}=await supabase.from('dc_user_badges').insert({user_id:person.id,badge_id:awardBadge,awarded_by:userId,note:'Récompense attribuée par la modération'})
+    const {error}=await supabase.from('dc_user_badges').insert({user_id:person.id,badge_id:awardBadgeId,awarded_by:userId,note:'Récompense attribuée par la modération'})
     if(error){onNotice(error.code==='23505'?'Ce membre possède déjà ce badge.':'Attribution impossible : '+error.message);return}
-    setAwardUsername('');onNotice('Badge attribué.')
+    setAwardUsername('');setAwardBadgeId('');onNotice('Badge attribué.')
   }
   async function saveBirthday(){
     if(!supabase||!birthday)return
@@ -218,7 +218,7 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
 
     {tab==='mini'&&<section style={card}><div className="dc-row-between"><div><h2>Ta mini-page publique</h2><p style={muted}>Un petit espace partageable pour présenter tes liens et tes projets.</p></div><Globe size={20}/></div><label style={{display:'block',fontSize:12}}>Titre<input value={miniTitle} onChange={e=>setMiniTitle(e.target.value)} maxLength={80} style={field} placeholder="Mon univers"/></label><label style={{display:'block',fontSize:12}}>Adresse personnalisée<input value={miniSlug} onChange={e=>setMiniSlug(e.target.value)} maxLength={31} style={field} placeholder="mon-espace"/></label><label style={{display:'block',fontSize:12}}>Présentation<textarea value={miniBio} onChange={e=>setMiniBio(e.target.value)} maxLength={500} rows={3} style={field}/></label><label style={{display:'block',fontSize:12}}>Thème<select value={miniTheme} onChange={e=>setMiniTheme(e.target.value)} style={field}><option value="orange">Orange</option><option value="violet">Violet</option><option value="blue">Bleu</option><option value="mint">Menthe</option><option value="dark">Sombre</option></select></label><h3 style={{marginTop:18}}>Liens</h3>{miniLinks.map((link,i)=><div className="dc-feature-create" key={i}><input value={link.label} onChange={e=>setMiniLinks(v=>v.map((x,j)=>j===i?{...x,label:e.target.value}:x))} placeholder="Nom du lien" style={field}/><input value={link.url} onChange={e=>setMiniLinks(v=>v.map((x,j)=>j===i?{...x,url:e.target.value}:x))} placeholder="https://…" style={field}/><button style={soft} onClick={()=>setMiniLinks(v=>v.filter((_,j)=>j!==i))}><X size={14}/></button></div>)}{miniLinks.length<8&&<button style={soft} onClick={()=>setMiniLinks(v=>[...v,{label:'',url:''}])}><Plus size={14}/> Ajouter un lien</button>}<label style={{display:'flex',gap:9,alignItems:'center',fontSize:12,marginTop:16}}><input type="checkbox" checked={miniPublished} onChange={e=>setMiniPublished(e.target.checked)}/> Publier ma mini-page</label><button style={{...primary,marginTop:12}} disabled={busy} onClick={()=>void saveMini()}>{busy?'Enregistrement…':'Enregistrer la mini-page'}</button>{mini&&<div style={{marginTop:14,padding:12,background:'#fff7f0',borderRadius:10}}><div style={{fontSize:11,color:'#92847b'}}>Lien de partage</div><a href={sharedUrl} target="_blank" rel="noreferrer">{sharedUrl}</a><button style={{...soft,marginLeft:8}} onClick={()=>{void navigator.clipboard?.writeText(sharedUrl);onNotice('Lien copié.')}}><Link2 size={13}/> Copier</button></div>}</section>}
 
-    {tab==='badges'&&<section style={card}><div className="dc-row-between"><strong>Outils de récompense</strong><Gift size={18}/></div><p style={muted}>L’attribution est réservée à l’équipe de modération.</p><AdminAwardForm isAdmin={isAdmin} awardUsername={awardUsername} setAwardUsername={setAwardUsername} awardBadge={awardBadge} setAwardBadge={setAwardBadge} badges={badges} onAward={awardBadge}/></section>}
+    {tab==='badges'&&<section style={card}><div className="dc-row-between"><strong>Outils de récompense</strong><Gift size={18}/></div><p style={muted}>L’attribution est réservée à l’équipe de modération.</p><AdminAwardForm isAdmin={isAdmin} awardUsername={awardUsername} setAwardUsername={setAwardUsername} awardBadge={awardBadgeId} setAwardBadge={setAwardBadgeId} badges={badges} onAward={awardBadge}/></section>}
   </section>
 }
 
