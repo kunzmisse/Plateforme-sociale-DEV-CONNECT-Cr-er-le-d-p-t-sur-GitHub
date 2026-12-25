@@ -116,6 +116,7 @@ export default function App() {
   const [smartNotifications,setSmartNotifications]=useState<Array<{id:string;body:string;created_at:string;read_at:string|null;kind:string}>>([])
   const [adminAuditRows,setAdminAuditRows]=useState<Array<{id:string;action:string;target_type:string;target_id:string|null;created_at:string}>>([])
   const [adminPermissions,setAdminPermissions]=useState<string[]>([])
+  const [maintenanceState,setMaintenanceState]=useState<{enabled:boolean;message:string}>({enabled:false,message:'DEV CONNECT est temporairement en maintenance.'})
   const isAdmin = user?.app_metadata?.role === 'admin'
   const canAccessAdmin = isAdmin || adminPermissions.includes('panel.access')
   const isVerified = !!user && verifiedUserIds.includes(user.id)
@@ -240,6 +241,18 @@ export default function App() {
     return () => { alive = false }
   }, [user])
 
+
+  useEffect(() => {
+    if (!supabase || !user) { setMaintenanceState({enabled:false,message:'DEV CONNECT est temporairement en maintenance.'}); return }
+    let alive=true
+    const loadMaintenance=async()=>{
+      const {data}=await supabase!.from('dc_admin_settings').select('value').eq('setting_key','maintenance_mode').maybeSingle()
+      if(alive&&data?.value)setMaintenanceState({enabled:!!data.value.enabled,message:data.value.message||'DEV CONNECT est temporairement en maintenance.'})
+    }
+    void loadMaintenance()
+    const channel=supabase.channel('dc-maintenance-public-state').on('postgres_changes',{event:'*',schema:'public',table:'dc_admin_settings',filter:'setting_key=eq.maintenance_mode'},()=>{void loadMaintenance()}).subscribe()
+    return()=>{alive=false;void supabase!.removeChannel(channel)}
+  },[user?.id])
 
   useEffect(() => {
     if (!supabase || !user) { setAdminPermissions([]); return }
@@ -1424,6 +1437,8 @@ export default function App() {
   ]
 
   if (!user) return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
+
+  if (maintenanceState.enabled && !isAdmin) return <div className="app-shell" style={{minHeight:'100vh',display:'grid',placeItems:'center',padding:24}}><section className="composer-card" style={{maxWidth:520,padding:32,textAlign:'center'}}><div className="eyebrow"><ShieldCheck size={14}/> MAINTENANCE DEV CONNECT</div><h1>Nous revenons bientôt.</h1><p>{maintenanceState.message}</p><button className="follow-button" onClick={async()=>{await supabase?.auth.signOut()}}>Se déconnecter</button></section></div>
 
   return (
     <div className="app-shell">
