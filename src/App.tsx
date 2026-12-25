@@ -1319,7 +1319,7 @@ export default function App() {
   useEffect(()=>{
     if(!supabase||!user)return
     const client=supabase
-    const channel=client.channel('dc-online-presence',{config:{presence:{key:user.id}}})
+    const channel=client.channel('dc-online-presence',{config:{presence:{key:user.id},private:true}})
     channel.on('presence',{event:'sync'},()=>setOnlineUserIds(Object.keys(channel.presenceState()))).subscribe(status=>{if(status==='SUBSCRIBED')void channel.track({user_id:user.id,online_at:new Date().toISOString()})})
     return ()=>{void client.removeChannel(channel)}
   },[user?.id])
