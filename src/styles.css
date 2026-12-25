@@ -63,3 +63,6 @@
 .story-viewer-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 
 .verified-badge{display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-left:5px;padding:2px 7px;border-radius:999px;background:#fff0d9;color:#d97706;border:1px solid #f6c77e;font-size:10px;font-weight:800;line-height:1.5;vertical-align:middle;white-space:nowrap}
+
+/* Reels DEV CONNECT */
+.reels-page{display:grid;gap:18px}.reels-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}.reel-card{position:relative;overflow:hidden;border-radius:18px;background:#1c1714;min-height:360px;max-height:680px}.reel-card video{width:100%;height:min(68vh,680px);min-height:360px;object-fit:cover;display:block}.reel-caption{position:absolute;left:0;right:0;bottom:0;padding:38px 16px 14px;color:#fff;background:linear-gradient(transparent,#000b)}.reel-caption p{font-size:12px;line-height:1.5}.reel-caption .post-actions{border-color:#ffffff30}.reel-caption .post-actions button{color:#fff}.reel-caption .post-actions button.liked{color:#ff8da0}
