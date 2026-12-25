@@ -1211,7 +1211,7 @@ export default function App() {
     if (activeNav === 'Messages') { void loadDirectory(); void loadConversations(); const timer=window.setInterval(()=>void loadConversations(),8000); return ()=>window.clearInterval(timer) }
     if (activeNav === 'Communautés') void loadCommunities()
     if (activeNav === 'En direct') void loadLiveRooms()
-  }, [activeNav, user])
+  }, [activeNav, user, showArchivedChats])
 
   useEffect(()=>{
     if(!supabase||!user||activeNav!=='Messages'||!activeConversation)return
