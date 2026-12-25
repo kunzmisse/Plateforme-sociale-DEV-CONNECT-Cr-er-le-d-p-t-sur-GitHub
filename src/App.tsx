@@ -13,6 +13,7 @@ import CreatorStudio from './features/CreatorStudio'
 import CommunityRoles from './features/CommunityRoles'
 import MemberFeatures from './features/MemberFeatures'
 import CommunitySuite from './features/CommunitySuite'
+import AdminControlCenter from './features/AdminControlCenter'
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -114,7 +115,9 @@ export default function App() {
   const [onlineUserIds,setOnlineUserIds]=useState<string[]>([])
   const [smartNotifications,setSmartNotifications]=useState<Array<{id:string;body:string;created_at:string;read_at:string|null;kind:string}>>([])
   const [adminAuditRows,setAdminAuditRows]=useState<Array<{id:string;action:string;target_type:string;target_id:string|null;created_at:string}>>([])
+  const [adminPermissions,setAdminPermissions]=useState<string[]>([])
   const isAdmin = user?.app_metadata?.role === 'admin'
+  const canAccessAdmin = isAdmin || adminPermissions.includes('panel.access')
   const isVerified = !!user && verifiedUserIds.includes(user.id)
   const fileInput = useRef<HTMLInputElement>(null)
   const storyInput = useRef<HTMLInputElement>(null)
@@ -237,6 +240,21 @@ export default function App() {
     return () => { alive = false }
   }, [user])
 
+
+  useEffect(() => {
+    if (!supabase || !user) { setAdminPermissions([]); return }
+    if (user.app_metadata?.role === 'admin') { setAdminPermissions([]); return }
+    let alive = true
+    async function loadAdminPermissions() {
+      const {data:assignment,error}=await supabase!.from('dc_admin_role_assignments').select('role_key').eq('user_id',user!.id).maybeSingle()
+      if(!alive)return
+      if(error||!assignment){setAdminPermissions([]);return}
+      const {data:role}=await supabase!.from('dc_admin_role_definitions').select('permissions').eq('role_key',assignment.role_key).maybeSingle()
+      if(alive)setAdminPermissions(role?.permissions??[])
+    }
+    void loadAdminPermissions()
+    return ()=>{alive=false}
+  }, [user?.id,user?.app_metadata?.role])
 
   useEffect(() => {
     if (!supabase || !user || !isAdmin || activeNav !== 'Administration') return
@@ -1425,11 +1443,12 @@ export default function App() {
           <div className="profile-mini" role="button" tabIndex={0} onClick={()=>{setViewedProfileId(user.id);setActiveNav("Mon profil")}} onKeyDown={e=>{if(e.key==="Enter"){setViewedProfileId(user.id);setActiveNav("Mon profil")}}}><Avatar initials={(profile?.display_name || user.email || 'DC').slice(0,2).toUpperCase()} tone="violet"/><div><strong style={{color:isVerified?accentColor:undefined}}>{profile?.display_name || user.email} {verifiedUserIds.includes(user.id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>@{profile?.username || 'membre'}</span></div></div>
           {isVerified&&profileLink&&/^https?:\/\//i.test(profileLink)&&<a href={profileLink} target="_blank" rel="noreferrer" style={{fontSize:11,color:accentColor,padding:'8px 7px',display:'block',textDecoration:'none'}}>↗ Mon lien public</a>}
           <div className="side-label">MENU PRINCIPAL</div>
-          <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label==='Explorer') { void refreshFeed(); }}}><Icon size={19}/><span>{label}</span></button>)}{isAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
+          <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label==='Explorer') { void refreshFeed(); }}}><Icon size={19}/><span>{label}</span></button>)}{canAccessAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
           <div className="side-label topics-label">VOS SUJETS</div><div className="topic-list"><button onClick={()=>setQuery('design')}><i className="topic-dot dot-orange"/> Design</button><button onClick={()=>setQuery('développement')}><i className="topic-dot dot-blue"/> Développement</button><button onClick={()=>setQuery('entrepreneuriat')}><i className="topic-dot dot-purple"/> Entrepreneuriat</button><button onClick={()=>setQuery('inspiration')}><i className="topic-dot dot-green"/> Inspiration</button></div>
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>{setActiveNav('Paramètres');setMobileMenu(false)}}><Settings2 size={19}/><span>Paramètres</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
         <main className="feed-column">
+          {activeNav === "Administration" && canAccessAdmin && <AdminControlCenter userId={user.id} permissions={adminPermissions} superAdmin={isAdmin} onNotice={notify} />}
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
             <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
             <section className="right-card broadcast-card" style={{padding:20}}><div className="section-heading"><div><strong>Message à tous les membres</strong><span>Envoie une annonce qui apparaîtra dans leur cloche de notifications.</span></div><Bell size={20}/></div><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} placeholder="Titre de la notification" maxLength={120} style={fieldStyle}/><textarea value={announcementMessage} onChange={e=>setAnnouncementMessage(e.target.value)} placeholder="Écris ton message pour toute la communauté…" maxLength={2000} rows={4} style={{...fieldStyle,resize:'vertical'}}/><button className="publish-button" onClick={sendAnnouncement} disabled={announcementBusy||announcementTitle.trim().length<3||!announcementMessage.trim()}>{announcementBusy?'Envoi…':'Envoyer à tout le monde'}</button></section>
