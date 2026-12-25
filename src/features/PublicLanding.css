@@ -166,3 +166,26 @@
 .landing-rtl .landing-values-grid{direction:rtl}
 .landing-rtl .landing-footer{direction:rtl}
 @media(max-width:760px){.landing-language{padding:6px}.landing-language select{max-width:78px}.landing-rtl .landing-hero-art{margin:0}}
+
+
+/* Mobile repair: keep landing header controls on one line */
+@media (max-width: 760px) {
+  .landing-nav { display:flex; flex-wrap:nowrap; gap:8px; padding-inline:12px; min-width:0; }
+  .landing-brand { flex:0 0 auto; min-width:max-content; gap:7px; font-size:15px; }
+  .landing-mark { flex:0 0 28px; width:28px; height:28px; }
+  .landing-nav-actions { display:flex; flex:0 0 auto; flex-wrap:nowrap; align-items:center; gap:5px; min-width:0; }
+  .landing-nav-actions > * { flex:0 0 auto; white-space:nowrap; min-width:max-content; }
+  .landing-nav-actions .landing-language { flex-wrap:nowrap; white-space:nowrap; }
+  .landing-nav-actions .landing-language select { width:36px; min-width:36px; max-width:36px; white-space:nowrap; }
+  .landing-login { white-space:nowrap; word-break:keep-all; overflow-wrap:normal; padding:8px 7px; }
+  .landing-cta-small { white-space:nowrap; word-break:keep-all; overflow-wrap:normal; padding:9px 10px; }
+}
+@media (max-width: 390px) {
+  .landing-nav { padding-inline:9px; gap:6px; }
+  .landing-brand { font-size:13px; gap:5px; }
+  .landing-mark { width:26px; height:26px; flex-basis:26px; }
+  .landing-nav-actions { gap:3px; }
+  .landing-nav-actions .landing-language { padding:5px; }
+  .landing-login { font-size:10px; padding:7px 5px; }
+  .landing-cta-small { font-size:9px; padding:8px 7px; }
+}
