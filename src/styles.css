@@ -166,11 +166,11 @@
 .message-bubble img{display:block;max-width:min(240px,100%);max-height:240px;border-radius:9px}
 .message-bubble audio{display:block;max-width:min(240px,100%)}
 .message-read-status{font-size:9px;color:#9a8f87;padding:0 3px}
-.messages-composer{display:flex;align-items:center;gap:8px;padding:12px 14px;border-top:1px solid #f0e8e1;background:#fff}
-.message-attach-button{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;border:1px solid #eee1d7;border-radius:11px;background:#fffaf6;color:#bd642c}
-.messages-composer .voice-hold-button{min-height:40px;padding:0 11px;font-size:11px}
-.message-composer-input{display:block;height:auto;min-height:72px;max-height:150px;min-width:0;flex:1;margin:0!important;padding:12px 15px;border:1px solid #eee1d7;border-radius:12px;background:#fffdfa;font-size:14px;line-height:1.5;resize:vertical;overflow-y:auto}
-.message-send-button{height:42px;padding:0 16px;flex:0 0 auto}
+.messages-composer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 14px;border-top:1px solid #f0e8e1;background:#fff}
+.message-composer-input{display:block;order:0;width:100%;height:auto;min-height:72px;max-height:150px;min-width:0;flex:1 1 100%;box-sizing:border-box;margin:0!important;padding:12px 15px;border:1px solid #eee1d7;border-radius:12px;background:#fffdfa;font-size:14px;line-height:1.5;resize:vertical;overflow-y:auto}
+.message-attach-button{order:1;width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;border:1px solid #eee1d7;border-radius:11px;background:#fffaf6;color:#bd642c}
+.messages-composer .voice-hold-button{order:2;min-height:40px;padding:0 11px;font-size:11px}
+.message-send-button{order:3;height:42px;padding:0 16px;flex:0 0 auto}
 .messages-no-selection{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:35px;color:#8e837b}
 .messages-no-selection h2{margin:14px 0 6px;font-size:18px;color:#3b332e}
 .messages-no-selection p{max-width:300px;font-size:12px;line-height:1.6}
