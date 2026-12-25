@@ -684,6 +684,17 @@ export default function App() {
     notify(post.saved ? 'Publication retirée des favoris.' : 'Publication ajoutée aux favoris.')
   }
 
+  async function toggleRepost(post: Post) {
+    if(!supabase||!user)return
+    const {data:existing,error:lookupError}=await supabase.from('dc_post_reposts').select('post_id').eq('user_id',user.id).eq('post_id',post.id).maybeSingle()
+    if(lookupError){notify('Repost indisponible : '+lookupError.message);return}
+    const result=existing
+      ? await supabase.from('dc_post_reposts').delete().eq('user_id',user.id).eq('post_id',post.id)
+      : await supabase.from('dc_post_reposts').insert({user_id:user.id,post_id:post.id})
+    if(result.error){notify('Impossible de modifier le repost : '+result.error.message);return}
+    notify(existing?'Repost retiré de ton profil.':'Publication repostée sur ton profil.')
+  }
+
   async function sharePost(post: Post) {
     const shareUrl = new URL(window.location.href)
     shareUrl.searchParams.set('post', post.id)
@@ -1376,7 +1387,7 @@ export default function App() {
           <div className="feed-tabs"><button className="selected" onClick={()=>setFeedMode(m=>m==='recent'?'popular':'recent')}>{feedMode==='popular'?'Les plus aimées':'Publications récentes'} <i/></button></div>
           <div className="posts-list">{orderedVisiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:orderedVisiblePosts.map(post=><article className="post-card" key={post.id}>
             <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author" role="button" tabIndex={0} onClick={()=>{setViewedProfileId(post.user_id);setActiveNav("Mon profil")}}><strong>{post.profile?.display_name || 'Membre DEV CONNECT'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
-            {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px',flexWrap:'wrap'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{isVerified&&post.user_id===user.id&&<button className="follow-button" onClick={()=>void togglePinnedPost(post)}>{pinnedPostIds.includes(post.id)?'Désépingler':'Épingler sur mon profil'}</button>}{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
+            {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px',flexWrap:'wrap'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{isVerified&&post.user_id===user.id&&<button className="follow-button" onClick={()=>void togglePinnedPost(post)}>{pinnedPostIds.includes(post.id)?'Désépingler':'Épingler sur mon profil'}</button>}{<button className="follow-button" onClick={()=>void toggleRepost(post)}>Reposter</button>}{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
             {pinnedPostIds.includes(post.id)&&<span className="pinned-label">Publication épinglée</span>}{post.caption && <p className="post-copy">{post.caption}</p>}
             {post.mediaUrl && (post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Média publié"/> )}
             <div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18} fill={post.liked?'currentColor':'none'}/> {post.likes}</button><button onClick={()=>commentsFor===post.id?setCommentsFor(null):loadComments(post.id)}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button><button aria-label={post.saved?'Retirer des favoris':'Ajouter aux favoris'} className={post.saved?'save-action saved':'save-action'} onClick={()=>toggleSaved(post)}><Bookmark size={18} fill={post.saved?'currentColor':'none'}/></button></div>
