@@ -64,6 +64,11 @@ export default function App() {
   const [adminPosts, setAdminPosts] = useState<Array<{id:string;user_id:string;caption:string;media_type:string;media_path:string|null;created_at:string}>>([])
   const [adminLoading, setAdminLoading] = useState(false)
   const [adminSearch, setAdminSearch] = useState('')
+  const [verifiedUserIds, setVerifiedUserIds] = useState<string[]>([])
+  const [myVerificationRequests, setMyVerificationRequests] = useState<Array<{id:string;reason:string;status:string;submitted_at:string;admin_note:string}>>([])
+  const [verificationReason, setVerificationReason] = useState('')
+  const [verificationBusy, setVerificationBusy] = useState(false)
+  const [adminVerificationRequests, setAdminVerificationRequests] = useState<Array<{id:string;user_id:string;reason:string;status:string;submitted_at:string;admin_note:string}>>([])
   const [adminStats, setAdminStats] = useState({ messages: 0, communities: 0, liveRooms: 0 })
   const [adminLiveRooms, setAdminLiveRooms] = useState<Array<{id:string;title:string;host_id:string;created_at:string;status:string}>>([])
   const [adminReports, setAdminReports] = useState<Array<{id:string;reporter_id:string;reported_user_id:string;reason:string;details:string;status:string;created_at:string}>>([])
@@ -215,6 +220,83 @@ export default function App() {
     void loadAdmin()
     return () => { alive = false }
   }, [user, isAdmin, activeNav])
+
+  useEffect(() => {
+    if (!supabase || !user) { setVerifiedUserIds([]); setMyVerificationRequests([]); return }
+    let alive = true
+    async function loadVerification() {
+      const [verified, requests] = await Promise.all([
+        supabase!.from('dc_verified_profiles').select('user_id'),
+        supabase!.from('dc_verification_requests').select('id,reason,status,submitted_at,admin_note').eq('user_id', user!.id).order('submitted_at',{ascending:false}).limit(10)
+      ])
+      if (!alive) return
+      if (!verified.error) setVerifiedUserIds((verified.data ?? []).map(row=>row.user_id))
+      else notify('Statut de vérification indisponible : '+verified.error.message)
+      if (!requests.error) setMyVerificationRequests(requests.data ?? [])
+      else notify('Demandes de vérification indisponibles : '+requests.error.message)
+    }
+    void loadVerification()
+    return ()=>{alive=false}
+  }, [user?.id])
+
+  useEffect(() => {
+    if (!supabase || !user || !isAdmin || activeNav !== 'Administration') return
+    let alive = true
+    async function loadVerificationAdmin() {
+      const [requests, verified] = await Promise.all([
+        supabase!.from('dc_verification_requests').select('id,user_id,reason,status,submitted_at,admin_note').order('submitted_at',{ascending:false}).limit(100),
+        supabase!.from('dc_verified_profiles').select('user_id')
+      ])
+      if (!alive) return
+      if (requests.error) notify('Demandes de vérification : '+requests.error.message)
+      else setAdminVerificationRequests(requests.data ?? [])
+      if (!verified.error) setVerifiedUserIds((verified.data ?? []).map(row=>row.user_id))
+    }
+    void loadVerificationAdmin()
+    return ()=>{alive=false}
+  }, [user?.id,isAdmin,activeNav])
+
+  async function submitVerificationRequest() {
+    if (!supabase || !user || verificationBusy) return
+    const reason=verificationReason.trim()
+    if(reason.length<10){notify('Explique ta demande en au moins 10 caractères.');return}
+    if(verifiedUserIds.includes(user.id)){notify('Ton compte est déjà vérifié.');return}
+    if(myVerificationRequests.some(r=>r.status==='pending')){notify('Tu as déjà une demande en attente.');return}
+    setVerificationBusy(true)
+    const {error}=await supabase.from('dc_verification_requests').insert({user_id:user.id,reason})
+    setVerificationBusy(false)
+    if(error){notify(error.code==='23505'?'Une demande est déjà en attente.':'Envoi impossible : '+error.message);return}
+    setVerificationReason('')
+    const {data}=await supabase.from('dc_verification_requests').select('id,reason,status,submitted_at,admin_note').eq('user_id',user.id).order('submitted_at',{ascending:false}).limit(10)
+    setMyVerificationRequests(data??[])
+    notify('Demande envoyée à l’administration.')
+  }
+
+  async function toggleVerifiedMember(targetUserId:string) {
+    if(!supabase||!user||!isAdmin)return
+    if(verifiedUserIds.includes(targetUserId)){
+      const {error}=await supabase.from('dc_verified_profiles').delete().eq('user_id',targetUserId)
+      if(error){notify('Retrait du badge impossible : '+error.message);return}
+      setVerifiedUserIds(ids=>ids.filter(id=>id!==targetUserId));notify('Badge orange retiré.')
+    }else{
+      const {error}=await supabase.from('dc_verified_profiles').insert({user_id:targetUserId,granted_by:user.id})
+      if(error){notify('Attribution du badge impossible : '+error.message);return}
+      setVerifiedUserIds(ids=>[...ids,targetUserId]);notify('Badge orange attribué. Options avancées débloquées.')
+    }
+  }
+
+  async function reviewVerificationRequest(requestId:string,targetUserId:string,decision:'approved'|'rejected') {
+    if(!supabase||!user||!isAdmin)return
+    if(decision==='approved'&&!verifiedUserIds.includes(targetUserId)){
+      const grant=await supabase.from('dc_verified_profiles').insert({user_id:targetUserId,granted_by:user.id})
+      if(grant.error){notify('Validation impossible : '+grant.error.message);return}
+    }
+    const {error}=await supabase.from('dc_verification_requests').update({status:decision,reviewed_by:user.id,reviewed_at:new Date().toISOString()}).eq('id',requestId)
+    if(error){notify('Mise à jour impossible : '+error.message);return}
+    setAdminVerificationRequests(rows=>rows.map(r=>r.id===requestId?{...r,status:decision}:r))
+    if(decision==='approved')setVerifiedUserIds(ids=>ids.includes(targetUserId)?ids:[...ids,targetUserId])
+    notify(decision==='approved'?'Demande acceptée : badge attribué.':'Demande refusée.')
+  }
 
   async function submitAccountReport() {
     if (!supabase || !user || !reportTarget || reportBusy) return
@@ -971,7 +1053,14 @@ export default function App() {
             <section className="right-card broadcast-card" style={{padding:20}}><div className="section-heading"><div><strong>Message à tous les membres</strong><span>Envoie une annonce qui apparaîtra dans leur cloche de notifications.</span></div><Bell size={20}/></div><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} placeholder="Titre de la notification" maxLength={120} style={fieldStyle}/><textarea value={announcementMessage} onChange={e=>setAnnouncementMessage(e.target.value)} placeholder="Écris ton message pour toute la communauté…" maxLength={2000} rows={4} style={{...fieldStyle,resize:'vertical'}}/><button className="publish-button" onClick={sendAnnouncement} disabled={announcementBusy||announcementTitle.trim().length<3||!announcementMessage.trim()}>{announcementBusy?'Envoi…':'Envoyer à tout le monde'}</button></section>
             <input value={adminSearch} onChange={e=>setAdminSearch(e.target.value)} placeholder="Rechercher un membre, une publication ou un identifiant…" style={fieldStyle}/>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12}}>{[{label:"MEMBRES",value:adminProfiles.length,sub:"Profils chargés"},{label:"PUBLICATIONS",value:adminPosts.length,sub:"Publications chargées"},{label:"MESSAGES",value:adminStats.messages,sub:"Messages privés enregistrés"},{label:"COMMUNAUTÉS",value:adminStats.communities,sub:"Groupes créés"},{label:"SALONS LIVE",value:adminStats.liveRooms,sub:"Salons au total"}].map(item=><div className="right-card" style={{padding:16}} key={item.label}><span className="side-label">{item.label}</span><h2 style={{fontSize:27,margin:"8px 0"}}>{item.value}</h2><span style={{fontSize:11,color:"#92847b"}}>{item.sub}</span></div>)}</div>
-            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Membres</strong><span>{adminFilteredProfiles.length} résultat(s) sur les profils chargés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredProfiles.length===0 ? <p style={{fontSize:13}}>Aucun membre correspondant.</p> : adminFilteredProfiles.map(member=><div key={member.id} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><Avatar initials={(member.display_name||"DC").slice(0,2).toUpperCase()} tone="mint" small/><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{member.display_name||"Membre"}</strong><div style={{fontSize:11,color:"#92847b"}}>{member.username?"@"+member.username:"Sans identifiant"} · Inscrit le {new Date(member.created_at).toLocaleDateString("fr-FR")}</div></div><span style={{fontSize:10,color:"#92847b"}}>Membre</span></div>)}</section>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Membres</strong><span>{adminFilteredProfiles.length} résultat(s) sur les profils chargés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredProfiles.length===0 ? <p style={{fontSize:13}}>Aucun membre correspondant.</p> : adminFilteredProfiles.map(member=><div key={member.id} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><Avatar initials={(member.display_name||"DC").slice(0,2).toUpperCase()} tone="mint" small/><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{member.display_name||"Membre"}</strong><div style={{fontSize:11,color:"#92847b"}}>{member.username?"@"+member.username:"Sans identifiant"} · Inscrit le {new Date(member.created_at).toLocaleDateString("fr-FR")}</div></div><span style={{fontSize:10,color:"#92847b"}}>{verifiedUserIds.includes(member.id)?'Vérifié':'Membre'}</span><button className="follow-button" style={{width:'auto',padding:'6px 10px'}} onClick={()=>void toggleVerifiedMember(member.id)}>{verifiedUserIds.includes(member.id)?'Retirer':'Attribuer le badge'}</button></div>)}</section>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Demandes de vérification</strong><span>Examen des demandes de badge orange</span></div></div>
+              {adminVerificationRequests.length===0?<p style={{fontSize:13}}>Aucune demande.</p>:adminVerificationRequests.map(request=><div key={request.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}>
+                <strong style={{fontSize:13}}>{adminProfiles.find(m=>m.id===request.user_id)?.display_name||'Membre'} · {request.status==='pending'?'En attente':request.status==='approved'?'Acceptée':'Refusée'}</strong>
+                <p style={{fontSize:12,margin:'6px 0'}}>{request.reason}</p><small style={{color:'#92847b'}}>{new Date(request.submitted_at).toLocaleString('fr-FR')}</small>
+                {request.status==='pending'&&<div style={{display:'flex',gap:8,marginTop:8}}><button className="publish-button" onClick={()=>void reviewVerificationRequest(request.id,request.user_id,'approved')}>Accepter + badge</button><button className="follow-button" onClick={()=>void reviewVerificationRequest(request.id,request.user_id,'rejected')}>Refuser</button></div>}
+              </div>)}
+            </section>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des publications</strong><span>Suppression des publications et de leurs médias associés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredPosts.length===0 ? <p style={{fontSize:13}}>Aucune publication correspondante.</p> : adminFilteredPosts.map(post=><div key={post.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{post.caption||"Publication avec média"}</strong><div style={{fontSize:11,color:"#92847b"}}>Auteur : {post.user_id.slice(0,8)} · {new Date(post.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>removeAdminPost(post)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Supprimer</button></div>)}</section>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Signalements de comptes</strong><span>Alertes envoyées par les membres</span></div></div>{adminReports.length===0?<p style={{fontSize:13}}>Aucun signalement.</p>:adminReports.map(r=><div key={r.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><div style={{display:'flex',gap:10,alignItems:'center'}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{r.reason} · {r.status}</strong><div style={{fontSize:11,color:'#92847b'}}>Compte : {r.reported_user_id.slice(0,8)} · Par : {r.reporter_id.slice(0,8)} · {new Date(r.created_at).toLocaleString('fr-FR')}</div></div><select value={r.status} onChange={e=>updateReportStatus(r.id,e.target.value)} style={{...fieldStyle,width:135,margin:0}}><option value="open">Ouvert</option><option value="reviewing">En examen</option><option value="resolved">Traité</option><option value="dismissed">Classé</option></select></div>{r.details&&<p style={{fontSize:12,margin:'6px 0'}}>{r.details}</p>}</div>)}</section>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Tickets du support</strong><span>Demandes d'aide et signalements de bugs</span></div></div>{adminTickets.length===0?<p style={{fontSize:13}}>Aucune demande.</p>:adminTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><div style={{display:'flex',gap:10,alignItems:'center'}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · membre {t.user_id.slice(0,8)} · {new Date(t.created_at).toLocaleString('fr-FR')}</div></div><select value={t.status} onChange={e=>updateTicketStatus(t.id,e.target.value)} style={{...fieldStyle,width:145,margin:0}}><option value="open">Ouvert</option><option value="in_progress">En cours</option><option value="resolved">Résolu</option><option value="closed">Fermé</option></select></div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,color:'#666'}}>Réponse : {t.admin_reply}</p>}</div>)}</section>
@@ -1002,7 +1091,7 @@ export default function App() {
           </section>
           <div className="feed-tabs"><button className="selected" onClick={()=>setFeedMode(m=>m==='recent'?'popular':'recent')}>{feedMode==='popular'?'Les plus aimées':'Publications récentes'} <i/></button></div>
           <div className="posts-list">{visiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:visiblePosts.map(post=><article className="post-card" key={post.id}>
-            <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author"><strong>{post.profile?.display_name || 'Membre DEV CONNECT'}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
+            <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author"><strong>{post.profile?.display_name || 'Membre DEV CONNECT'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
             {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px',flexWrap:'wrap'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
             {post.caption && <p className="post-copy">{post.caption}</p>}
             {post.mediaUrl && (post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Média publié"/> )}
@@ -1026,6 +1115,15 @@ export default function App() {
           {activeNav === 'Paramètres' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div><h1>Mon <span>profil.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Modifie les informations visibles par les autres membres.</p>
+            <section style={{marginTop:18,padding:16,border:'1px solid #f1dfd0',borderRadius:14,background:'#fff9f3'}}>
+              <div style={{display:'flex',alignItems:'center',gap:8}}><ShieldCheck size={19} color="#f59e0b"/><strong>Vérification DEV CONNECT</strong></div>
+              {verifiedUserIds.includes(user.id)?<p style={{fontSize:13,marginBottom:0}}>Ton profil est vérifié. <span className="verified-badge">✓ Vérifié</span> Les options avancées sont débloquées.</p>:<>
+                <p style={{fontSize:12,color:'#92847b'}}>Demande le badge orange à l’administration. N’envoie pas de pièce d’identité ni d’informations privées.</p>
+                <textarea value={verificationReason} onChange={e=>setVerificationReason(e.target.value)} maxLength={800} rows={3} placeholder="Explique brièvement pourquoi ton profil devrait être vérifié…" style={{...fieldStyle,minHeight:84}}/>
+                <button className="publish-button" style={{marginTop:10}} disabled={verificationBusy||myVerificationRequests.some(r=>r.status==='pending')} onClick={submitVerificationRequest}>{verificationBusy?'Envoi…':myVerificationRequests.some(r=>r.status==='pending')?'Demande en attente':'Demander la vérification'}</button>
+                {myVerificationRequests.slice(0,3).map(r=><p key={r.id} style={{fontSize:11,color:'#92847b',marginBottom:0}}>Demande du {new Date(r.submitted_at).toLocaleDateString('fr-FR')} · {r.status==='pending'?'En attente':r.status==='approved'?'Acceptée':'Refusée'}</p>)}
+              </>}
+            </section>
             <label style={{display:'block',fontSize:12,marginTop:14}}>Nom affiché<input value={profileName} onChange={e=>setProfileName(e.target.value)} style={fieldStyle} maxLength={60}/></label>
             <label style={{display:'block',fontSize:12,marginTop:10}}>Identifiant<input value={profileUsername} onChange={e=>setProfileUsername(e.target.value)} placeholder="mon_identifiant" style={fieldStyle} maxLength={24}/></label>
             <label style={{display:'block',fontSize:12,marginTop:10}}>Bio<textarea value={profileBio} onChange={e=>setProfileBio(e.target.value)} style={{...fieldStyle,minHeight:100}} maxLength={240}/></label>
