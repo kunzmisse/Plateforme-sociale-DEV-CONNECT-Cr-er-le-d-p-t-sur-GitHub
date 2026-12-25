@@ -90,8 +90,15 @@ export default function CommunitySuite({userId,onNotice,onNavigate}:{userId:stri
  async function createQuestion(){const id=await profileId();if(!id||!text.trim())return;await act(()=>supabase!.from('dc_profile_questions').insert({profile_id:id,asker_id:questionAnon?null:userId,question:text.trim(),is_anonymous:questionAnon}), 'Question envoyée.');setText('');setUsername('')}
  async function answerQuestion(id:string){const value=(answer[id]||'').trim();if(!value)return;await act(()=>supabase!.from('dc_profile_questions').update({answer:value,answered_at:new Date().toISOString()}).eq('id',id).eq('profile_id',userId),'Réponse enregistrée.');setAnswer(v=>({...v,[id]:''}))}
  async function createChallenge(){if(!endDate)return;await act(()=>supabase!.from('dc_community_challenges').insert({creator_id:userId,title:challengeTemplate,description:'Défi communautaire positif, à réaliser librement et sans pression.',starts_on:new Date().toISOString().slice(0,10),ends_on:endDate}),'Défi publié.');setDescription('')}
- async function joinChallenge(id:string){await act(()=>supabase!.from('dc_challenge_entries').insert({challenge_id:id,user_id:userId,note:text.trim()}),'Participation enregistrée.');setText('')}
- async function completeChallenge(id:string){const entry=challengeEntries.find(e=>e.challenge_id===id);if(!entry)return;await act(()=>supabase!.from('dc_challenge_entries').update({completed_at:new Date().toISOString()}).eq('id',entry.id).eq('user_id',userId),'Défi marqué comme terminé.')}
+ async function joinChallenge(id:string){
+  await act(()=>supabase!.from('dc_challenge_entries').insert({challenge_id:id,user_id:userId,note:text.trim()}),"Participation enregistree.");
+  setText('');
+ }
+ async function completeChallenge(id:string){
+  const entry=challengeEntries.find(e=>e.challenge_id===id);
+  if(!entry)return;
+  await act(()=>supabase!.from('dc_challenge_entries').update({completed_at:new Date().toISOString()}).eq('id',entry.id).eq('user_id',userId),"Defi marque comme termine.");
+ }
  async function createMemory(){if(!title.trim())return;if(url.trim()&&!/^https?:\/\//i.test(url.trim())){onNotice('Le lien du média doit commencer par https:// ou http://.');return}await act(()=>supabase!.from('dc_memory_wall').insert({owner_id:userId,title:title.trim(),body:text.trim(),media_url:url.trim()||null,is_public:privacy==='public'}),'Souvenir ajouté.');setTitle('');setText('');setUrl('')}
  async function createList(){if(!title.trim())return;const r=await act(()=>supabase!.from('dc_collab_lists').insert({owner_id:userId,title:title.trim(),description:description.trim()}).select().single(),'Liste créée.');if(r?.data)setSelected(r.data.id);setTitle('');setDescription('')}
  async function addListItem(){if(!selected||!listItem.trim())return;await act(()=>supabase!.from('dc_collab_list_items').insert({list_id:selected,created_by:userId,content:listItem.trim()}),'Élément ajouté.');setListItem('');await loadListDetails(selected)}
