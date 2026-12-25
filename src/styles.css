@@ -87,3 +87,7 @@
  .messages-chat{min-height:180px}
  .messages-chat>div[style*="maxHeight"]{max-height:300px!important}
 }
+
+
+.voice-hold-button{flex:0 0 auto;min-height:44px;padding:0 14px;border:0;border-radius:999px;background:#fff0e4;color:#c86627;font-weight:700;font-size:13px;white-space:nowrap;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer}
+.voice-hold-button.recording{background:#e65d35;color:#fff;box-shadow:0 0 0 4px rgba(230,93,53,.16);transform:scale(1.02)}
