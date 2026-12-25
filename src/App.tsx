@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal, BarChart3,
   Play, Plus, Search, Send, Settings2, Sparkles, Users, Video,
-  X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck, UserRound
+  X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck, UserRound, Moon, Sun
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
@@ -37,6 +37,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
   const [showAuth, setShowAuth] = useState(false)
   const [language,setLanguage]=useState<'fr'|'en'|'ar'>(()=>{try{const v=localStorage.getItem('dc-language');return v==='en'||v==='ar'?v:'fr'}catch{return 'fr'}})
+  const [darkMode,setDarkMode]=useState<boolean>(()=>{try{return localStorage.getItem('dc-theme')==='dark'}catch{return false}})
   const [languageReady,setLanguageReady]=useState(false)
   const languageHydrating=useRef(false)
   const isRtl=language==='ar'
@@ -175,6 +176,11 @@ export default function App() {
   const [isRecordingVoice,setIsRecordingVoice]=useState(false)
 
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
+
+  useEffect(()=>{
+    document.documentElement.dataset.theme=darkMode?'dark':'light'
+    try{localStorage.setItem('dc-theme',darkMode?'dark':'light')}catch{}
+  },[darkMode])
 
   useEffect(()=>{
     if(user){const saved=user.user_metadata?.language;if(saved==='fr'||saved==='en'||saved==='ar'){languageHydrating.current=true;setLanguage(saved)}}
@@ -1496,7 +1502,7 @@ export default function App() {
         <button className="mobile-menu icon-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Ouvrir le menu"><Menu size={21} /></button>
         <a className="brand" href="#" onClick={() => setActiveNav('Accueil')}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a>
         <div className="top-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder={language==="fr"?"Rechercher une publication...":language==="en"?"Search posts...":"ابحث عن المنشورات..."}/><kbd>⌘ K</kbd></div>
-        <div className="top-actions"><label className="landing-language" aria-label="Language"><span>文</span><select value={language} onChange={e=>setLanguage(e.target.value as "fr"|"en"|"ar")}><option value="fr">Français</option><option value="en">English</option><option value="ar">العربية</option></select></label><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/>{((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length)>0&&<i className="notification-count">{Math.min((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length,99)}</i>}</button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> {language==="fr"?"Créer":language==="en"?"Create":"إنشاء"}</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
+        <div className="top-actions"><label className="landing-language" aria-label="Language"><span>文</span><select value={language} onChange={e=>setLanguage(e.target.value as "fr"|"en"|"ar")}><option value="fr">Français</option><option value="en">English</option><option value="ar">العربية</option></select></label><button className="icon-button theme-toggle" aria-label={darkMode?"Activer le mode clair":"Activer le mode sombre"} title={darkMode?"Mode clair":"Mode sombre"} onClick={()=>setDarkMode(v=>!v)}>{darkMode?<Sun size={19}/>:<Moon size={19}/>}</button><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/>{((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length)>0&&<i className="notification-count">{Math.min((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length,99)}</i>}</button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> {language==="fr"?"Créer":language==="en"?"Create":"إنشاء"}</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
       </header>
       {showNotifications&&<section className="right-card" style={{position:'absolute',zIndex:30,top:70,right:24,width:'min(360px,calc(100vw - 32px))',padding:18,boxShadow:'0 12px 40px #0002'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><strong>Notifications</strong><small style={{display:'block',color:'#92847b',marginTop:4}}>Mises à jour de ton compte</small></div><div style={{display:'flex',alignItems:'center',gap:8}}><select aria-label="Filtrer les notifications" value={notificationFilter} onChange={e=>setNotificationFilter(e.target.value as 'all'|'unread')} style={{padding:7,border:'1px solid #eee',borderRadius:8,fontSize:11}}><option value="all">Toutes</option><option value="unread">Non lues</option></select><button className="follow-button" onClick={()=>void markAllNotificationsRead()}>Tout lire</button><button className="icon-button" onClick={()=>setShowNotifications(false)} aria-label="Fermer"><X size={18}/></button></div></div>
@@ -1705,7 +1711,11 @@ export default function App() {
           />}
           {['Profil avancé','Découverte avancée','Collections','Notifications avancées','Confidentialité avancée','Création avancée','Mon activité'].includes(activeNav) && <AdvancedSpaces page={activeNav} userId={user.id} onNavigate={setActiveNav} />}
           {activeNav === 'Paramètres' && <section className="right-card" style={{padding:20,marginBottom:20}}>
-            <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div><h1>Mon <span>profil.</span></h1>
+            <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div>
+            <section className="appearance-settings">
+              <div><strong>Apparence</strong><p>Choisis un thème pour toute l’application.</p></div>
+              <button type="button" className="theme-choice" aria-pressed={darkMode} onClick={()=>setDarkMode(v=>!v)}>{darkMode?<Sun size={18}/>:<Moon size={18}/>} {darkMode?'Passer au mode clair':'Activer le mode sombre'}</button>
+            </section><h1>Mon <span>profil.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Modifie les informations visibles par les autres membres.</p>
             <section style={{marginTop:18,padding:16,border:'1px solid #f1dfd0',borderRadius:14,background:'#fff9f3'}}>
               <div style={{display:'flex',alignItems:'center',gap:8}}><ShieldCheck size={19} color="#f59e0b"/><strong>Vérification DEV CONNECT</strong></div>
