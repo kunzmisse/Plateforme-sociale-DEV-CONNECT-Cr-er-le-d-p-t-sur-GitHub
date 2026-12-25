@@ -1137,7 +1137,7 @@ export default function App() {
   const adminFilteredPosts = adminPosts.filter(p => `${p.caption} ${p.user_id}`.toLowerCase().includes(adminSearch.toLowerCase()))
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
-    { label: 'Messages', icon: MessageCircle }, { label: 'Communautés', icon: Users },
+    { label: 'Messages', icon: MessageCircle }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
     { label: 'Vidéos', icon: Play }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Support', icon: MessageCircle },
   ]
 
@@ -1230,6 +1230,17 @@ export default function App() {
             {myTickets.length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune demande envoyée pour le moment.</p>:myTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · {t.status} · {new Date(t.created_at).toLocaleString('fr-FR')}</div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,background:'#f5f0eb',padding:10,borderRadius:8}}>Réponse du support : {t.admin_reply}</p>}</div>)}
           </section>}
           {reportTarget && <div style={{position:'fixed',inset:0,background:'rgba(20,15,12,.55)',zIndex:1000,display:'grid',placeItems:'center',padding:18}}><section className="right-card" style={{width:'min(100%,480px)',padding:22}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Signaler {reportTarget.name}</strong><button className="icon-button" onClick={()=>setReportTarget(null)}><X size={18}/></button></div><p style={{fontSize:12,color:'#92847b'}}>Le signalement sera examiné par l'équipe de modération et restera confidentiel.</p><label style={{display:'block',fontSize:12}}>Motif<select value={reportReason} onChange={e=>setReportReason(e.target.value)} style={fieldStyle}><option value="harassment">Harcèlement</option><option value="spam">Spam</option><option value="impersonation">Usurpation d'identité</option><option value="inappropriate">Contenu inapproprié</option><option value="scam">Arnaque ou tromperie</option><option value="other">Autre</option></select></label><label style={{display:'block',fontSize:12,marginTop:10}}>Détails (facultatif)<textarea value={reportDetails} onChange={e=>setReportDetails(e.target.value)} maxLength={2000} rows={4} style={{...fieldStyle,minHeight:90}} placeholder="Décris brièvement le problème…"/></label><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}><button className="follow-button" onClick={()=>setReportTarget(null)}>Annuler</button><button className="publish-button" disabled={reportBusy} onClick={submitAccountReport}>{reportBusy?'Envoi…':'Envoyer le signalement'}</button></div></section></div>}
+          {activeNav === 'Mon profil' && <section className="right-card" style={{padding:20,marginBottom:20}}>
+            <div style={{height:130,borderRadius:14,background:bannerUrl&&isVerified?'center/cover url('+bannerUrl+')':'linear-gradient(120deg,#ff9b55,#f36b1d)',marginBottom:16}}/>
+            <div className="eyebrow">MON ESPACE CRÉATEUR</div>
+            <h1 style={{color:isVerified?accentColor:undefined,margin:'8px 0'}}>{profile?.display_name||'Mon profil'} {isVerified&&<span className="verified-badge">✓</span>}</h1>
+            <p style={{fontSize:13,color:'#92847b'}}>@{profile?.username||'membre'} · {profile?.bio||'Bienvenue sur mon profil DEV CONNECT.'}</p>
+            {isVerified&&profileLink&&/^https?:\/\//i.test(profileLink)&&<a href={profileLink} target="_blank" rel="noreferrer" style={{color:accentColor,fontSize:12}}>↗ Visiter mon lien public</a>}
+            <div style={{borderTop:'1px solid #f0e5dc',marginTop:18,paddingTop:16}}>
+              <h2 style={{fontSize:18,margin:'0 0 12px'}}>Publications épinglées</h2>
+              {!isVerified?<p style={{fontSize:12,color:'#92847b'}}>Les épingles sont réservées aux comptes certifiés.</p>:orderedVisiblePosts.filter(p=>p.user_id===user.id&&pinnedPostIds.includes(p.id)).length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune publication épinglée. Ouvre le menu ⋯ d’une de tes publications pour en épingler jusqu’à trois.</p>:orderedVisiblePosts.filter(p=>p.user_id===user.id&&pinnedPostIds.includes(p.id)).map(post=><article key={post.id} className="post-card" style={{marginBottom:10}}><span className="pinned-label">Publication épinglée</span>{post.caption&&<p className="post-copy">{post.caption}</p>}{post.mediaUrl&&(post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Publication épinglée"/>)}<span style={{fontSize:10,color:'#92847b'}}>{post.likes} j’aime · {post.comments} commentaires</span></article>)}
+            </div>
+          </section>}
           {activeNav === 'Paramètres' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div><h1>Mon <span>profil.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Modifie les informations visibles par les autres membres.</p>
