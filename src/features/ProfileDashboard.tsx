@@ -32,6 +32,13 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
   const isOwn=profileId===userId
 
   useEffect(()=>{
+    if(!supabase||!profileId||isOwn)return
+    void supabase.from('dc_profile_visits').insert({profile_id:profileId,viewer_id:userId}).then(({error})=>{
+      if(error&&error.code!=='23505')console.warn('Visite de profil DEV CONNECT non enregistrée:',error.message)
+    })
+  },[profileId,userId,isOwn])
+
+  useEffect(()=>{
     let alive=true
     async function load(){
       if(!supabase||!profileId){setBusy(false);return}
