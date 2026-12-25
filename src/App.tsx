@@ -35,6 +35,9 @@ export default function App() {
   const [viewedProfileId, setViewedProfileId] = useState<string>('')
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
   const [showAuth, setShowAuth] = useState(false)
+  const [language,setLanguage]=useState<'fr'|'en'|'ar'>(()=>{try{const v=localStorage.getItem('dc-language');return v==='en'||v==='ar'?v:'fr'}catch{return 'fr'}})
+  const [languageReady,setLanguageReady]=useState(false)
+  const isRtl=language==='ar'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -170,6 +173,17 @@ export default function App() {
   const [isRecordingVoice,setIsRecordingVoice]=useState(false)
 
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
+
+  useEffect(()=>{
+    if(user){const saved=user.user_metadata?.language;if(saved==='fr'||saved==='en'||saved==='ar')setLanguage(saved)}
+    setLanguageReady(true)
+  },[user?.id])
+
+  useEffect(()=>{
+    if(!languageReady)return
+    try{localStorage.setItem('dc-language',language)}catch{}
+    if(user&&user.user_metadata?.language!==language)void supabase?.auth.updateUser({data:{language}})
+  },[language,languageReady,user?.id])
 
   useEffect(() => {
     if (!supabase) return
@@ -479,7 +493,7 @@ export default function App() {
     if (!email.trim() || !password) { notify('Saisissez votre e-mail et votre mot de passe.'); return }
     setAuthBusy(true)
     const result = authMode === 'signup'
-      ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: displayName.trim() || email.split('@')[0] } } })
+      ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: displayName.trim() || email.split('@')[0], language } } })
       : await supabase.auth.signInWithPassword({ email: email.trim(), password })
     setAuthBusy(false)
     if (result.error) notify(result.error.message)
@@ -1455,19 +1469,19 @@ export default function App() {
   const featureNavKeys:Record<string,string>={'Reels':'reels','En direct':'live_audio','Communautés':'community_spaces'}
   const visibleNavItems=navItems.filter(item=>{const key=featureNavKeys[item.label];return !key||featureFlags[key]!==false})
 
-  if (!user && !showAuth) return <PublicLanding onSignup={()=>{setAuthMode('signup');setShowAuth(true)}} onLogin={()=>{setAuthMode('login');setShowAuth(true)}} />
+  if (!user && !showAuth) return <PublicLanding language={language} onLanguageChange={setLanguage} onSignup={()=>{setAuthMode('signup');setShowAuth(true)}} onLogin={()=>{setAuthMode('login');setShowAuth(true)}} />
 
-  if (!user) return <div className="app-shell"><header className="topbar"><a className="brand" href="#" onClick={e=>{e.preventDefault();setShowAuth(false)}}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><button style={{...linkStyle,marginBottom:18}} onClick={()=>setShowAuth(false)}>← Retour à la présentation</button><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
+  if (!user) return <div className="app-shell" dir={isRtl?'rtl':'ltr'} lang={language}><header className="topbar"><a className="brand" href="#" onClick={e=>{e.preventDefault();setShowAuth(false)}}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a><label className="landing-language" style={{marginLeft:"auto"}}><span>文</span><select aria-label="Language" value={language} onChange={e=>setLanguage(e.target.value as "fr"|"en"|"ar")}><option value="fr">Français</option><option value="en">English</option><option value="ar">العربية</option></select></label></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><button style={{...linkStyle,marginBottom:18}} onClick={()=>setShowAuth(false)}>← Retour à la présentation</button><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
 
   if (maintenanceState.enabled && !canAccessAdmin) return <div className="app-shell" style={{minHeight:'100vh',display:'grid',placeItems:'center',padding:24}}><section className="composer-card" style={{maxWidth:520,padding:32,textAlign:'center'}}><div className="eyebrow"><ShieldCheck size={14}/> MAINTENANCE DEV CONNECT</div><h1>Nous revenons bientôt.</h1><p>{maintenanceState.message}</p><button className="follow-button" onClick={async()=>{await supabase?.auth.signOut()}}>Se déconnecter</button></section></div>
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" dir={isRtl?'rtl':'ltr'} lang={language}>
       <header className="topbar">
         <button className="mobile-menu icon-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Ouvrir le menu"><Menu size={21} /></button>
         <a className="brand" href="#" onClick={() => setActiveNav('Accueil')}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a>
         <div className="top-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une publication..."/><kbd>⌘ K</kbd></div>
-        <div className="top-actions"><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/>{((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length)>0&&<i className="notification-count">{Math.min((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length,99)}</i>}</button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> Créer</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
+        <div className="top-actions"><label className="landing-language" aria-label="Language"><span>文</span><select value={language} onChange={e=>setLanguage(e.target.value as "fr"|"en"|"ar")}><option value="fr">Français</option><option value="en">English</option><option value="ar">العربية</option></select></label><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/>{((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length)>0&&<i className="notification-count">{Math.min((announcementItems.length-readAnnouncementIds.length)+smartNotifications.filter(n=>!n.read_at).length,99)}</i>}</button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> Créer</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
       </header>
       {showNotifications&&<section className="right-card" style={{position:'absolute',zIndex:30,top:70,right:24,width:'min(360px,calc(100vw - 32px))',padding:18,boxShadow:'0 12px 40px #0002'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><strong>Notifications</strong><small style={{display:'block',color:'#92847b',marginTop:4}}>Mises à jour de ton compte</small></div><div style={{display:'flex',alignItems:'center',gap:8}}><select aria-label="Filtrer les notifications" value={notificationFilter} onChange={e=>setNotificationFilter(e.target.value as 'all'|'unread')} style={{padding:7,border:'1px solid #eee',borderRadius:8,fontSize:11}}><option value="all">Toutes</option><option value="unread">Non lues</option></select><button className="follow-button" onClick={()=>void markAllNotificationsRead()}>Tout lire</button><button className="icon-button" onClick={()=>setShowNotifications(false)} aria-label="Fermer"><X size={18}/></button></div></div>
