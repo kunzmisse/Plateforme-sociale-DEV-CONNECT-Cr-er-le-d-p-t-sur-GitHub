@@ -98,6 +98,7 @@ export default function App() {
   const [liveMuted, setLiveMuted] = useState(false)
   const [liveCameraOn, setLiveCameraOn] = useState(true)
   const peerConnections = useRef<Map<string,RTCPeerConnection>>(new Map())
+  const pendingLiveIce = useRef<Map<string,RTCIceCandidateInit[]>>(new Map())
   const localLiveStreamRef = useRef<MediaStream | null>(null)
   const liveChannel = useRef<any>(null)
   const conversationStarts = useRef<Set<string>>(new Set())
@@ -615,7 +616,7 @@ export default function App() {
     const { error } = await supabase.from('dc_live_signals').insert({
       room_id: roomId, sender_id: user.id, recipient_id: recipientId, signal_type: signalType, payload
     })
-    if (error) setLiveMediaError('Signal vidéo non transmis : ' + error.message)
+    if (error) setLiveMediaError('Signal audio non transmis : ' + error.message)
   }
 
   function getLivePeer(roomId: string, remoteId: string) {
@@ -639,19 +640,37 @@ export default function App() {
     return pc
   }
 
+  async function flushPendingLiveIce(remoteId: string, pc: RTCPeerConnection) {
+    const queued = pendingLiveIce.current.get(remoteId) ?? []
+    pendingLiveIce.current.delete(remoteId)
+    for (const candidate of queued) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(candidate)) }
+      catch (error) { setLiveMediaError('Impossible de finaliser la connexion audio : ' + (error instanceof Error ? error.message : 'erreur réseau')) }
+    }
+  }
+
   async function handleLiveSignal(signal: {room_id:string;sender_id:string;recipient_id:string;signal_type:'offer'|'answer'|'ice';payload:any}) {
     if (!user || signal.recipient_id !== user.id) return
     const pc = getLivePeer(signal.room_id, signal.sender_id)
     try {
       if (signal.signal_type === 'offer') {
         await pc.setRemoteDescription(new RTCSessionDescription(signal.payload))
+        await flushPendingLiveIce(signal.sender_id, pc)
         const answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
         await sendLiveSignal(signal.room_id, signal.sender_id, 'answer', answer)
       } else if (signal.signal_type === 'answer') {
-        if (pc.signalingState === 'have-local-offer') await pc.setRemoteDescription(new RTCSessionDescription(signal.payload))
+        if (pc.signalingState === 'have-local-offer') {
+          await pc.setRemoteDescription(new RTCSessionDescription(signal.payload))
+          await flushPendingLiveIce(signal.sender_id, pc)
+        }
       } else if (signal.signal_type === 'ice') {
-        await pc.addIceCandidate(new RTCIceCandidate(signal.payload))
+        if (pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(signal.payload))
+        else {
+          const queued = pendingLiveIce.current.get(signal.sender_id) ?? []
+          queued.push(signal.payload as RTCIceCandidateInit)
+          pendingLiveIce.current.set(signal.sender_id, queued)
+        }
       }
     } catch (error) {
       setLiveMediaError('Connexion audio impossible : ' + (error instanceof Error ? error.message : 'erreur inconnue'))
@@ -738,6 +757,7 @@ export default function App() {
     await supabase.rpc('dc_leave_live_room', { p_room_id: roomId })
     peerConnections.current.forEach(pc => pc.close())
     peerConnections.current.clear()
+    pendingLiveIce.current.clear()
     localLiveStreamRef.current?.getTracks().forEach(track => track.stop())
     localLiveStreamRef.current = null
     setLocalLiveStream(null)
