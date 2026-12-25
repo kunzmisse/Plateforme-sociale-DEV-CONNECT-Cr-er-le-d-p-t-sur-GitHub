@@ -17,6 +17,18 @@ import AdminControlCenter from './features/AdminControlCenter'
 import PublicLanding from './features/PublicLanding'
 import { translateDocument } from './lib/i18n'
 
+const liveIceServers: RTCIceServer[] = (() => {
+  const env = import.meta.env as Record<string, string | undefined>
+  const turnUrls = (env.VITE_TURN_URLS || '').split(/[;,]/).map(value => value.trim()).filter(Boolean)
+  const turnUsername = env.VITE_TURN_USERNAME?.trim()
+  const turnCredential = env.VITE_TURN_CREDENTIAL?.trim()
+  const servers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+  if (turnUrls.length && turnUsername && turnCredential) {
+    servers.push({ urls: turnUrls, username: turnUsername, credential: turnCredential })
+  }
+  return servers
+})()
+
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
   id: string; user_id: string; caption: string; media_type: 'text' | 'image' | 'video';
@@ -1175,7 +1187,7 @@ export default function App() {
   function getLivePeer(roomId: string, remoteId: string) {
     const existing = peerConnections.current.get(remoteId)
     if (existing) return existing
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
+    const pc = new RTCPeerConnection({ iceServers: liveIceServers, iceTransportPolicy: 'all' })
     localLiveStreamRef.current?.getTracks().forEach(track => pc.addTrack(track, localLiveStreamRef.current!))
     pc.onicecandidate = event => {
       if (event.candidate) void sendLiveSignal(roomId, remoteId, 'ice', event.candidate.toJSON())
@@ -1186,7 +1198,7 @@ export default function App() {
     }
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') {
-        setLiveMediaError('La connexion audio avec un participant a échoué. Son réseau peut nécessiter un serveur relais.')
+        setLiveMediaError(liveIceServers.length > 1 ? 'La connexion audio a échoué malgré le serveur relais. Vérifie la disponibilité du service TURN et les identifiants.' : 'La connexion audio a échoué : aucun serveur relais TURN n’est configuré. Ajoute VITE_TURN_URLS, VITE_TURN_USERNAME et VITE_TURN_CREDENTIAL dans Vercel pour les réseaux qui bloquent la connexion directe.')
       }
     }
     peerConnections.current.set(remoteId, pc)
