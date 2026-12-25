@@ -13,6 +13,8 @@ type Post = {
   media_path: string | null; created_at: string; profile?: Profile;
   mediaUrl?: string; likes: number; comments: number; liked: boolean; saved: boolean
 }
+type Story = { id:string; user_id:string; media_path:string; caption:string; created_at:string; expires_at:string; profile?:Profile; mediaUrl?:string }
+type StoryGroup = { userId:string; profile?:Profile; items:Story[] }
 
 function Avatar({ initials, tone = 'orange', small = false }: { initials: string; tone?: string; small?: boolean }) {
   return <div className={`avatar ${tone} ${small ? 'avatar-small' : ''}`}>{initials}</div>
@@ -27,6 +29,11 @@ export default function App() {
   const [displayName, setDisplayName] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
   const [posts, setPosts] = useState<Post[]>([])
+  const [stories, setStories] = useState<Story[]>([])
+  const [storyCaption, setStoryCaption] = useState('')
+  const [storyBusy, setStoryBusy] = useState(false)
+  const [activeStoryUser, setActiveStoryUser] = useState<string|null>(null)
+  const [activeStoryIndex, setActiveStoryIndex] = useState(0)
   const [savedPostIds, setSavedPostIds] = useState<string[]>([])
   const [profileName,setProfileName]=useState('')
   const [profileUsername,setProfileUsername]=useState('')
@@ -72,6 +79,7 @@ export default function App() {
   const [myTickets, setMyTickets] = useState<Array<{id:string;category:string;subject:string;message:string;status:string;admin_reply:string;created_at:string}>>([])
   const isAdmin = user?.app_metadata?.role === 'admin'
   const fileInput = useRef<HTMLInputElement>(null)
+  const storyInput = useRef<HTMLInputElement>(null)
 
   const [peopleDirectory, setPeopleDirectory] = useState<Profile[]>([])
   const [conversations, setConversations] = useState<Array<{id:string;title:string|null;created_at:string;other?:Profile}>>([])
@@ -119,6 +127,13 @@ export default function App() {
     if (!supabase || !user) { setAnnouncementItems([]); setReadAnnouncementIds([]); return }
     void refreshAnnouncements()
     const timer=window.setInterval(()=>{void refreshAnnouncements()},30000)
+    return ()=>window.clearInterval(timer)
+  }, [user?.id])
+
+  useEffect(() => {
+    if (!supabase || !user) { setStories([]); setActiveStoryUser(null); return }
+    void loadStories()
+    const timer=window.setInterval(()=>{void loadStories()},60000)
     return ()=>window.clearInterval(timer)
   }, [user?.id])
 
@@ -356,6 +371,63 @@ export default function App() {
     if(error){notify(error.message);return}
     setPosts(v=>v.filter(p=>p.id!==post.id));setSavedPostIds(v=>v.filter(id=>id!==post.id));setOpenPostMenu(null);notify('Publication supprimée.')
   }
+  async function loadStories() {
+    if (!supabase || !user) return
+    const { data, error } = await supabase.from('dc_stories')
+      .select('id,user_id,media_path,caption,created_at,expires_at')
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: true })
+      .limit(300)
+    if (error) { notify('Chargement des stories impossible : ' + error.message); return }
+    const rows = data ?? []
+    const ids = [...new Set(rows.map(row => row.user_id))]
+    const { data: profiles } = ids.length
+      ? await supabase.from('dc_profiles').select('id,username,display_name,avatar_path').in('id', ids)
+      : { data: [] as Profile[] }
+    const built: Story[] = await Promise.all(rows.map(async row => {
+      const { data: signed } = await supabase!.storage.from('dev-connect-stories').createSignedUrl(row.media_path, 3600)
+      return { ...row, profile: (profiles ?? []).find(p => p.id === row.user_id) as Profile | undefined, mediaUrl: signed?.signedUrl }
+    }))
+    setStories(built.filter(story => !!story.mediaUrl))
+  }
+
+  async function publishStory() {
+    if (!supabase || !user || storyBusy) return
+    const file = storyInput.current?.files?.[0]
+    if (!file) { notify('Choisis une photo pour ta story.'); return }
+    if (!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)) { notify('Format accepté : JPG, PNG, WebP ou GIF.'); return }
+    if (file.size > 10 * 1024 * 1024) { notify('La photo doit faire 10 Mo maximum.'); return }
+    setStoryBusy(true)
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+    const path = user.id + '/' + crypto.randomUUID() + '.' + ext
+    const { error: uploadError } = await supabase.storage.from('dev-connect-stories').upload(path, file, { contentType:file.type, upsert:false })
+    if (uploadError) { setStoryBusy(false); notify('Envoi de la story impossible : ' + uploadError.message); return }
+    const { error } = await supabase.from('dc_stories').insert({ user_id:user.id, media_path:path, caption:storyCaption.trim() })
+    if (error) {
+      await supabase.storage.from('dev-connect-stories').remove([path])
+      setStoryBusy(false)
+      notify('Enregistrement impossible : ' + error.message)
+      return
+    }
+    setStoryCaption('')
+    if (storyInput.current) storyInput.current.value = ''
+    setStoryBusy(false)
+    await loadStories()
+    notify('Story publiée. Elle sera visible pendant 24 heures.')
+  }
+
+  async function deleteStory(story: Story) {
+    if (!supabase || !user || story.user_id !== user.id) return
+    if (!window.confirm('Supprimer cette story ?')) return
+    const { error } = await supabase.from('dc_stories').delete().eq('id', story.id).eq('user_id', user.id)
+    if (error) { notify('Suppression impossible : ' + error.message); return }
+    const { error: storageError } = await supabase.storage.from('dev-connect-stories').remove([story.media_path])
+    if (storageError) notify('Story supprimée, mais le fichier média reste à nettoyer : ' + storageError.message)
+    setActiveStoryUser(null)
+    await loadStories()
+    notify('Story supprimée.')
+  }
+
   async function publishPost() {
     if (!supabase || !user) return
     if (!draft.trim() && !selectedFile) return
@@ -844,6 +916,25 @@ export default function App() {
 
   const filteredPosts = posts.filter(post => `${post.profile?.display_name ?? ''} ${post.caption}`.toLowerCase().includes(query.toLowerCase()))
   const visiblePosts=(activeNav==='Enregistrés'?filteredPosts.filter(p=>p.saved):activeNav==='Vidéos'?filteredPosts.filter(p=>p.media_type==='video'):feedMode==='following'?filteredPosts.filter(p=>following.includes(p.user_id)||p.user_id===user?.id):filteredPosts).sort((a,b)=>feedMode==='popular'?b.likes-a.likes:new Date(b.created_at).getTime()-new Date(a.created_at).getTime())
+  const storyGroups = Array.from(stories.reduce((map, story) => {
+    const group = map.get(story.user_id) ?? { userId:story.user_id, profile:story.profile, items:[] as Story[] }
+    group.items.push(story)
+    map.set(story.user_id, group)
+    return map
+  }, new Map<string,StoryGroup>()).values())
+  const activeStoryGroup = storyGroups.find(group => group.userId === activeStoryUser)
+  const activeStory = activeStoryGroup?.items[activeStoryIndex] ?? null
+  function moveStory(direction:number) {
+    if (!activeStoryGroup || !activeStoryUser) return
+    const groupIndex = storyGroups.findIndex(group => group.userId === activeStoryUser)
+    const nextIndex = activeStoryIndex + direction
+    if (nextIndex >= 0 && nextIndex < activeStoryGroup.items.length) { setActiveStoryIndex(nextIndex); return }
+    const nextGroup = storyGroups[groupIndex + direction]
+    if (!nextGroup) { setActiveStoryUser(null); return }
+    setActiveStoryUser(nextGroup.userId)
+    setActiveStoryIndex(direction > 0 ? 0 : nextGroup.items.length - 1)
+  }
+
   const adminFilteredProfiles = adminProfiles.filter(m => `${m.display_name} ${m.username ?? ''}`.toLowerCase().includes(adminSearch.toLowerCase()))
   const adminFilteredPosts = adminPosts.filter(p => `${p.caption} ${p.user_id}`.toLowerCase().includes(adminSearch.toLowerCase()))
   const navItems = [
@@ -889,6 +980,20 @@ export default function App() {
           </section>}
 
           {(activeNav === 'Accueil' || activeNav === 'Explorer' || activeNav === 'Enregistrés' || activeNav === 'Vidéos') && <><div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{activeNav === 'Enregistrés' ? <>Mes <span>favoris.</span></> : activeNav === 'Vidéos' ? <>Les <span>vidéos.</span></> : <>Le fil des <span>idées.</span></>}</h1><p>{activeNav === 'Enregistrés' ? 'Les publications que tu as sauvegardées.' : activeNav === 'Vidéos' ? 'Les vidéos publiées par les membres.' : 'Les publications enregistrées dans DEV CONNECT.'}</p></div><button className="filter-button" onClick={()=>setFeedMode(m=>m==='recent'?'following':m==='following'?'popular':'recent')}><Globe2 size={16}/> {feedMode==='recent'?'Pour vous':feedMode==='following'?'Abonnements':'Populaires'} <span>⌄</span></button></div>
+          <section className="stories-card">
+            <div className="section-heading"><div><strong>Stories</strong><span>Photos visibles pendant 24 heures</span></div><button onClick={()=>{if(storyInput.current)storyInput.current.click()}}><Plus size={14} style={{verticalAlign:'middle'}}/> Ajouter</button></div>
+            <div className="stories-row">
+              <button className="story" onClick={()=>{if(storyInput.current)storyInput.current.click()}}>
+                <span className="story-ring add"><div><Plus size={20}/></div></span><span>Ta story</span>
+              </button>
+              {storyGroups.map(group=><button className="story" key={group.userId} onClick={()=>{setActiveStoryUser(group.userId);setActiveStoryIndex(0)}}>
+                <span className={'story-ring '+(group.userId===user?.id?'green':'blue')}><div>{(group.profile?.display_name||'DC').slice(0,2).toUpperCase()}</div></span>
+                <span>{group.userId===user?.id?'Vous':(group.profile?.display_name||'Membre').split(' ')[0]}</span>
+              </button>)}
+              {storyGroups.length===0&&<span className="story-empty">Aucune story pour le moment.</span>}
+            </div>
+            <input ref={storyInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={()=>{if(storyInput.current?.files?.length){setStoryCaption('');void publishStory()}}}/>
+          </section>
           <section className="composer-card">
             <div className="composer-top"><Avatar initials={(profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="violet"/><textarea id="composer" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Une idée à partager avec la communauté ?" rows={2}/></div>
             {selectedFile && <p style={{fontSize:11,paddingLeft:54}}>Fichier : {selectedFile.name} <button style={linkStyle} onClick={()=>{setSelectedFile(null);if(fileInput.current)fileInput.current.value=''}}>Retirer</button></p>}
@@ -970,6 +1075,18 @@ export default function App() {
           <footer className="right-footer"><span>À propos</span><span>Confidentialité</span><span>Règles</span><span>Aide</span><p>© 2026 DEV CONNECT · Fait pour créer ensemble.</p></footer>
         </aside>
       </div>
+      {activeStory && <div className="story-viewer-backdrop" onClick={()=>setActiveStoryUser(null)}>
+        <section className="story-viewer" onClick={e=>e.stopPropagation()}>
+          <div className="story-viewer-top"><div><strong>{activeStory.profile?.display_name||'Membre DEV CONNECT'}</strong><span>{new Date(activeStory.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button" onClick={()=>setActiveStoryUser(null)} aria-label="Fermer"><X size={20}/></button></div>
+          <img src={activeStory.mediaUrl} alt="Story publiée"/>
+          {activeStory.caption&&<p>{activeStory.caption}</p>}
+          <div className="story-viewer-actions">
+            {activeStory.user_id===user?.id&&<button className="follow-button" onClick={()=>void deleteStory(activeStory)}>Supprimer</button>}
+            <button className="follow-button" onClick={()=>moveStory(-1)}>Précédente</button>
+            <button className="publish-button" onClick={()=>moveStory(1)}>Suivante</button>
+          </div>
+        </section>
+      </div>}
       {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Fermer"><X size={16}/></button></div>}
       <nav className="mobile-bottom-nav">{[{icon:Home,label:'Accueil'},{icon:Compass,label:'Explorer'},{icon:Plus,label:'Créer'},{icon:MessageCircle,label:'Messages'},{icon:Users,label:'Communautés'}].map(({icon:Icon,label})=><button key={label} className={activeNav===label?'active':''} onClick={()=>{if(label==='Créer'){setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}else setActiveNav(label)}}><Icon size={20}/><span>{label}</span></button>)}</nav>
     </div>
