@@ -780,7 +780,7 @@ export default function App() {
     if(error){notify(error.message);return}
     const rawRows=data??[]
     const rows=await Promise.all(rawRows.map(async m=>{
-      const match=m.body.match(/^\\[\\[dc-(image|audio):(.+)\\]\\]$/)
+      const match=m.body.match(/^\[\[dc-(image|audio):(.+)\]\]$/)
       if(!match)return m
       const {data:signed}=await supabase!.storage.from('dev-connect-message-media').createSignedUrl(match[2],3600)
       return {...m,mediaUrl:signed?.signedUrl,mediaKind:match[1]}
