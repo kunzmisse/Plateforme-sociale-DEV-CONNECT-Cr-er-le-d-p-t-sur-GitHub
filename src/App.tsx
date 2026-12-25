@@ -37,6 +37,11 @@ export default function App() {
   const [showNotifications,setShowNotifications]=useState(false)
   const [activityItems,setActivityItems]=useState<Array<{id:string;text:string;created_at:string}>>([])
   const [notificationsBusy,setNotificationsBusy]=useState(false)
+  const [announcementItems,setAnnouncementItems]=useState<Array<{id:string;title:string;message:string;created_at:string;author_id:string}>>([])
+  const [readAnnouncementIds,setReadAnnouncementIds]=useState<string[]>([])
+  const [announcementTitle,setAnnouncementTitle]=useState('')
+  const [announcementMessage,setAnnouncementMessage]=useState('')
+  const [announcementBusy,setAnnouncementBusy]=useState(false)
   const [draft, setDraft] = useState('')
   const [activeNav, setActiveNav] = useState('Accueil')
   const [query, setQuery] = useState('')
@@ -283,7 +288,16 @@ export default function App() {
   async function loadNotifications() {
     if(!supabase||!user)return
     setNotificationsBusy(true)
-    const {data:ownPosts}=await supabase.from('dc_posts').select('id').eq('user_id',user.id).limit(100)
+    const [announcementResult, readResult, ownPostsResult] = await Promise.all([
+      supabase.from('dc_announcements').select('id,title,message,created_at,author_id').order('created_at',{ascending:false}).limit(50),
+      supabase.from('dc_announcement_reads').select('announcement_id').eq('user_id',user.id),
+      supabase.from('dc_posts').select('id').eq('user_id',user.id).limit(100)
+    ])
+    if(announcementResult.error) notify('Notifications indisponibles : '+announcementResult.error.message)
+    const announcements=announcementResult.data??[]
+    const readIds=(readResult.data??[]).map(row=>row.announcement_id)
+    setAnnouncementItems(announcements);setReadAnnouncementIds(readIds)
+    const {data:ownPosts}=ownPostsResult
     const ids=(ownPosts??[]).map(p=>p.id)
     const [likes,comments,follows]=await Promise.all([
       ids.length?supabase.from('dc_likes').select('post_id,user_id,created_at').in('post_id',ids).neq('user_id',user.id).order('created_at',{ascending:false}).limit(20):Promise.resolve({data:[]}),
@@ -296,6 +310,21 @@ export default function App() {
       ...(follows.data??[]).map(x=>({id:'f'+x.follower_id,text:'Un membre a commencé à te suivre.',created_at:x.created_at}))
     ].sort((a,b)=>new Date(b.created_at).getTime()-new Date(a.created_at).getTime()).slice(0,30)
     setActivityItems(items);setNotificationsBusy(false)
+  }
+  async function markAnnouncementRead(id:string) {
+    if(!supabase||!user||readAnnouncementIds.includes(id))return
+    const {error}=await supabase.from('dc_announcement_reads').insert({announcement_id:id,user_id:user.id})
+    if(!error)setReadAnnouncementIds(ids=>[...ids,id])
+  }
+  async function sendAnnouncement() {
+    if(!supabase||!user||!isAdmin||announcementBusy)return
+    const title=announcementTitle.trim(), message=announcementMessage.trim()
+    if(title.length<3||!message){notify('Ajoute un titre et un message.');return}
+    setAnnouncementBusy(true)
+    const {error}=await supabase.from('dc_announcements').insert({author_id:user.id,title,message})
+    setAnnouncementBusy(false)
+    if(error){notify('Envoi impossible : '+error.message);return}
+    setAnnouncementTitle('');setAnnouncementMessage('');notify('Notification envoyée à tous les membres.');await loadNotifications()
   }
   async function deleteOwnPost(post:Post) {
     if(!supabase||!user||(post.user_id!==user.id&&!isAdmin))return
@@ -796,11 +825,11 @@ export default function App() {
         <button className="mobile-menu icon-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Ouvrir le menu"><Menu size={21} /></button>
         <a className="brand" href="#" onClick={() => setActiveNav('Accueil')}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a>
         <div className="top-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher une publication..."/><kbd>⌘ K</kbd></div>
-        <div className="top-actions"><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/></button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> Créer</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
+        <div className="top-actions"><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>{setShowNotifications(v=>!v);if(!showNotifications)void loadNotifications()}}><Bell size={20}/>{(announcementItems.length-readAnnouncementIds.length)>0&&<i className="notification-count">{Math.min(announcementItems.length-readAnnouncementIds.length,99)}</i>}</button><button className="top-create" onClick={()=>{setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}}><Plus size={17}/> Créer</button><button className="icon-button" aria-label="Déconnexion" onClick={async()=>{await supabase?.auth.signOut();notify('Déconnexion effectuée.')}}><LogOut size={18}/></button></div>
       </header>
       {showNotifications&&<section className="right-card" style={{position:'absolute',zIndex:30,top:70,right:24,width:'min(360px,calc(100vw - 32px))',padding:18,boxShadow:'0 12px 40px #0002'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Notifications</strong><button className="icon-button" onClick={()=>setShowNotifications(false)} aria-label="Fermer"><X size={18}/></button></div>
-        {notificationsBusy?<p>Chargement…</p>:activityItems.length===0?<p style={{fontSize:13,color:'#92847b'}}>Aucune activité récente pour le moment.</p>:activityItems.map(item=><div key={item.id} style={{padding:'10px 0',borderBottom:'1px solid #f0e8e1'}}><p style={{fontSize:13,margin:0}}>{item.text}</p><small style={{color:'#92847b'}}>{new Date(item.created_at).toLocaleString('fr-FR')}</small></div>)}
+        {notificationsBusy?<p>Chargement…</p>:<><div className="announcement-list">{announcementItems.map(item=><article key={item.id} className={readAnnouncementIds.includes(item.id)?'announcement-item':'announcement-item unread'} onClick={()=>void markAnnouncementRead(item.id)}><div className="announcement-item-heading"><strong>{item.title}</strong>{!readAnnouncementIds.includes(item.id)&&<span>Nouveau</span>}</div><p>{item.message}</p><small>{new Date(item.created_at).toLocaleString('fr-FR')}</small></article>)}</div>{activityItems.map(item=><div key={item.id} style={{padding:'10px 0',borderBottom:'1px solid #f0e8e1'}}><p style={{fontSize:13,margin:0}}>{item.text}</p><small style={{color:'#92847b'}}>{new Date(item.created_at).toLocaleString('fr-FR')}</small></div>)}{announcementItems.length===0&&activityItems.length===0&&<p style={{fontSize:13,color:'#92847b'}}>Aucune notification pour le moment.</p>}</>}
       </section>}
       <div className="layout">
         <aside className={`sidebar ${mobileMenu?'sidebar-open':''}`}>
@@ -813,6 +842,7 @@ export default function App() {
         <main className="feed-column">
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
             <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
+            <section className="right-card broadcast-card" style={{padding:20}}><div className="section-heading"><div><strong>Message à tous les membres</strong><span>Envoie une annonce qui apparaîtra dans leur cloche de notifications.</span></div><Bell size={20}/></div><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} placeholder="Titre de la notification" maxLength={120} style={fieldStyle}/><textarea value={announcementMessage} onChange={e=>setAnnouncementMessage(e.target.value)} placeholder="Écris ton message pour toute la communauté…" maxLength={2000} rows={4} style={{...fieldStyle,resize:'vertical'}}/><button className="publish-button" onClick={sendAnnouncement} disabled={announcementBusy||announcementTitle.trim().length<3||!announcementMessage.trim()}>{announcementBusy?'Envoi…':'Envoyer à tout le monde'}</button></section>
             <input value={adminSearch} onChange={e=>setAdminSearch(e.target.value)} placeholder="Rechercher un membre, une publication ou un identifiant…" style={fieldStyle}/>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12}}>{[{label:"MEMBRES",value:adminProfiles.length,sub:"Profils chargés"},{label:"PUBLICATIONS",value:adminPosts.length,sub:"Publications chargées"},{label:"MESSAGES",value:adminStats.messages,sub:"Messages privés enregistrés"},{label:"COMMUNAUTÉS",value:adminStats.communities,sub:"Groupes créés"},{label:"SALONS LIVE",value:adminStats.liveRooms,sub:"Salons au total"}].map(item=><div className="right-card" style={{padding:16}} key={item.label}><span className="side-label">{item.label}</span><h2 style={{fontSize:27,margin:"8px 0"}}>{item.value}</h2><span style={{fontSize:11,color:"#92847b"}}>{item.sub}</span></div>)}</div>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Membres</strong><span>{adminFilteredProfiles.length} résultat(s) sur les profils chargés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredProfiles.length===0 ? <p style={{fontSize:13}}>Aucun membre correspondant.</p> : adminFilteredProfiles.map(member=><div key={member.id} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><Avatar initials={(member.display_name||"DC").slice(0,2).toUpperCase()} tone="mint" small/><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{member.display_name||"Membre"}</strong><div style={{fontSize:11,color:"#92847b"}}>{member.username?"@"+member.username:"Sans identifiant"} · Inscrit le {new Date(member.created_at).toLocaleDateString("fr-FR")}</div></div><span style={{fontSize:10,color:"#92847b"}}>Membre</span></div>)}</section>
