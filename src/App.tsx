@@ -37,6 +37,7 @@ export default function App() {
   const [showAuth, setShowAuth] = useState(false)
   const [language,setLanguage]=useState<'fr'|'en'|'ar'>(()=>{try{const v=localStorage.getItem('dc-language');return v==='en'||v==='ar'?v:'fr'}catch{return 'fr'}})
   const [languageReady,setLanguageReady]=useState(false)
+  const languageHydrating=useRef(false)
   const isRtl=language==='ar'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -175,13 +176,14 @@ export default function App() {
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
 
   useEffect(()=>{
-    if(user){const saved=user.user_metadata?.language;if(saved==='fr'||saved==='en'||saved==='ar')setLanguage(saved)}
+    if(user){const saved=user.user_metadata?.language;if(saved==='fr'||saved==='en'||saved==='ar'){languageHydrating.current=true;setLanguage(saved)}}
     setLanguageReady(true)
   },[user?.id])
 
   useEffect(()=>{
     if(!languageReady)return
     try{localStorage.setItem('dc-language',language)}catch{}
+    if(languageHydrating.current){languageHydrating.current=false;return}
     if(user&&user.user_metadata?.language!==language)void supabase?.auth.updateUser({data:{language}})
   },[language,languageReady,user?.id])
 
