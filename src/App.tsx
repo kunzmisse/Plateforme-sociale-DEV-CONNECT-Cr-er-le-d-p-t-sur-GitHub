@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal,
+  Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal, BarChart3,
   Play, Plus, Search, Send, Settings2, Sparkles, Users, Video,
   X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck, UserRound
 } from 'lucide-react'
