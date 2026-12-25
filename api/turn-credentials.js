@@ -41,12 +41,19 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Session invalide. Reconnecte-toi.' })
     }
 
+    const forwardedFor = req.headers['x-forwarded-for']
+    const clientIp = (typeof forwardedFor === 'string' ? forwardedFor.split(',')[0] : '')
+      .trim() || req.headers['x-real-ip'] || ''
+
+    const turnixHeaders = {
+      Authorization: 'Bearer ' + turnixToken,
+      'Content-Type': 'application/json'
+    }
+    if (clientIp) turnixHeaders['X-TURN-CLIENT-IP'] = clientIp
+
     const turnixResponse = await fetch('https://turnix.io/api/v1/credentials/ice', {
       method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + turnixToken,
-        'Content-Type': 'application/json'
-      },
+      headers: turnixHeaders,
       body: JSON.stringify({ ttl: 3600 })
     })
 
