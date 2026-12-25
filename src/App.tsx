@@ -692,6 +692,34 @@ export default function App() {
     notify(post.saved ? 'Publication retirée des favoris.' : 'Publication ajoutée aux favoris.')
   }
 
+  async function loadReelDrafts() {
+    if(!supabase||!user)return
+    const {data,error}=await supabase.from('dc_reel_drafts').select('id,caption,updated_at').eq('user_id',user.id).order('updated_at',{ascending:false}).limit(30)
+    if(error){notify('Brouillons Reels indisponibles : '+error.message);return}
+    setReelDrafts(data??[])
+  }
+  async function saveReelDraft() {
+    if(!supabase||!user||reelDraftBusy||!reelDraftCaption.trim())return
+    setReelDraftBusy(true)
+    const {error}=await supabase.from('dc_reel_drafts').insert({user_id:user.id,caption:reelDraftCaption.trim()})
+    setReelDraftBusy(false)
+    if(error){notify('Enregistrement du brouillon impossible : '+error.message);return}
+    setReelDraftCaption('');await loadReelDrafts();notify('Brouillon enregistré dans tes Reels.')
+  }
+  async function deleteReelDraft(id:string) {
+    if(!supabase||!user)return
+    const {error}=await supabase.from('dc_reel_drafts').delete().eq('id',id).eq('user_id',user.id)
+    if(error){notify('Suppression impossible : '+error.message);return}
+    setReelDrafts(rows=>rows.filter(row=>row.id!==id))
+  }
+  function useReelDraft(caption:string,id:string) {
+    setDraft(caption)
+    void deleteReelDraft(id)
+    setActiveNav('Accueil')
+    window.setTimeout(()=>document.getElementById('composer')?.focus(),80)
+    notify('Texte du brouillon repris dans le créateur de publication. Ajoute une vidéo avant de publier en Reel.')
+  }
+
   async function toggleRepost(post: Post) {
     if(!supabase||!user)return
     const {data:existing,error:lookupError}=await supabase.from('dc_post_reposts').select('post_id').eq('user_id',user.id).eq('post_id',post.id).maybeSingle()
@@ -1251,6 +1279,8 @@ export default function App() {
     return ()=>{void client.removeChannel(channel)}
   },[user?.id,activeNav])
 
+  useEffect(()=>{if(activeNav==='Reels')void loadReelDrafts()},[activeNav,user?.id])
+
   useEffect(()=>{
     if(activeNav!=='Reels')return
     const videos=Array.from(document.querySelectorAll<HTMLVideoElement>('.reels-list video'))
@@ -1402,7 +1432,7 @@ export default function App() {
             {commentsFor===post.id && <div style={{padding:'0 18px 16px'}}>{(comments[post.id]??[]).map(c=><p key={c.id} style={{fontSize:12,margin:'8px 0'}}>{c.body}</p>)}<div style={{display:'flex',gap:8}}><input value={commentDrafts[post.id]??''} onChange={e=>setCommentDrafts(v=>({...v,[post.id]:e.target.value}))} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={()=>addComment(post.id)}>Envoyer</button></div></div>}
           </article>)}</div>
           <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
-          {activeNav === 'Reels' && <section className="reels-page"><div className="welcome-row"><div><div className="eyebrow"><Video size={14}/> VIDÉOS COURTES</div><h1>Reels <span>DEV CONNECT.</span></h1><p>Vidéos verticales publiées par les membres.</p></div></div><div className="reels-list">{posts.filter(p=>p.media_type==='video'&&p.mediaUrl).map(post=><article className="reel-card" key={post.id}><video src={post.mediaUrl} controls playsInline loop muted autoPlay preload="metadata"/><div className="reel-caption"><strong>{post.profile?.display_name||'Membre'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge">✓</span>}</strong><p>{post.caption}</p><div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18}/> {post.likes}</button><button onClick={()=>{setActiveNav('Vidéos');setCommentsFor(post.id);void loadComments(post.id)}}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button></div></div></article>)}{posts.filter(p=>p.media_type==='video').length===0&&<div className="empty-state">Aucune vidéo courte pour le moment. Publie une vidéo dans le fil pour la retrouver ici.</div>}</div></section>}
+          {activeNav === 'Reels' && <section className="reels-page"><div className="welcome-row"><div><div className="eyebrow"><Video size={14}/> VIDÉOS COURTES</div><h1>Reels <span>DEV CONNECT.</span></h1><p>Vidéos verticales publiées par les membres.</p></div></div><section className="dc-reel-drafts"><div><strong>Préparer un Reel</strong><p>Enregistre une légende ici, puis reprends-la lorsque tu ajoutes ta vidéo.</p></div><textarea value={reelDraftCaption} onChange={e=>setReelDraftCaption(e.target.value)} maxLength={2200} placeholder="Écris la légende de ton prochain Reel…"/><button className="publish-button" disabled={reelDraftBusy||!reelDraftCaption.trim()} onClick={()=>void saveReelDraft()}>{reelDraftBusy?'Enregistrement…':'Enregistrer le brouillon'}</button>{reelDrafts.length>0&&<div className="dc-reel-draft-list"><strong>Mes brouillons ({reelDrafts.length})</strong>{reelDrafts.map(item=><div key={item.id}><span>{item.caption||'Sans légende'}<small>Modifié le {new Date(item.updated_at).toLocaleDateString('fr-FR')}</small></span><button className="follow-button" onClick={()=>useReelDraft(item.caption,item.id)}>Reprendre</button><button className="follow-button" onClick={()=>void deleteReelDraft(item.id)}>Supprimer</button></div>)}</div>}</section><div className="reels-list">{posts.filter(p=>p.media_type==='video'&&p.mediaUrl).map(post=><article className="reel-card" key={post.id}><video src={post.mediaUrl} controls playsInline loop muted autoPlay preload="metadata"/><div className="reel-caption"><strong>{post.profile?.display_name||'Membre'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge">✓</span>}</strong><p>{post.caption}</p><div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18}/> {post.likes}</button><button onClick={()=>{setActiveNav('Vidéos');setCommentsFor(post.id);void loadComments(post.id)}}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button></div></div></article>)}{posts.filter(p=>p.media_type==='video').length===0&&<div className="empty-state">Aucune vidéo courte pour le moment. Publie une vidéo dans le fil pour la retrouver ici.</div>}</div></section>}
           {activeNav === 'Messages' && <section className="right-card messages-page">
   <header className="messages-page-header">
     <div>
