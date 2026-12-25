@@ -11,6 +11,7 @@ import AdvancedSpaces from './features/AdvancedSpaces'
 import ProfileDashboard from './features/ProfileDashboard'
 import CreatorStudio from './features/CreatorStudio'
 import CommunityRoles from './features/CommunityRoles'
+import MemberFeatures from './features/MemberFeatures'
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -1316,12 +1317,14 @@ export default function App() {
   },[user?.id])
 
   useEffect(()=>{
-    if(!supabase||!user||activeNav!=='Messages')return
+    if(!supabase||!user)return
     const client=supabase
     const channel=client.channel('dc-online-presence',{config:{presence:{key:user.id}}})
     channel.on('presence',{event:'sync'},()=>setOnlineUserIds(Object.keys(channel.presenceState()))).subscribe(status=>{if(status==='SUBSCRIBED')void channel.track({user_id:user.id,online_at:new Date().toISOString()})})
     return ()=>{void client.removeChannel(channel)}
-  },[user?.id,activeNav])
+  },[user?.id])
+
+  useEffect(()=>{if(new URLSearchParams(window.location.search).has('mini'))setActiveNav('Fonctions membres')},[])
 
   useEffect(()=>{if(activeNav==='Reels')void loadReelDrafts()},[activeNav,user?.id])
 
@@ -1398,7 +1401,7 @@ export default function App() {
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Studio créateur', icon: BarChart3 }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
-    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Support', icon: MessageCircle },
+    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Fonctions membres', icon: Sparkles }, { label: 'Support', icon: MessageCircle },
   ]
 
   if (!user) return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
@@ -1587,6 +1590,7 @@ export default function App() {
             {myTickets.length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune demande envoyée pour le moment.</p>:myTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · {t.status} · {new Date(t.created_at).toLocaleString('fr-FR')}</div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,background:'#f5f0eb',padding:10,borderRadius:8}}>Réponse du support : {t.admin_reply}</p>}</div>)}
           </section>}
           {reportTarget && <div style={{position:'fixed',inset:0,background:'rgba(20,15,12,.55)',zIndex:1000,display:'grid',placeItems:'center',padding:18}}><section className="right-card" style={{width:'min(100%,480px)',padding:22}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Signaler {reportTarget.name}</strong><button className="icon-button" onClick={()=>setReportTarget(null)}><X size={18}/></button></div><p style={{fontSize:12,color:'#92847b'}}>Le signalement sera examiné par l'équipe de modération et restera confidentiel.</p><label style={{display:'block',fontSize:12}}>Motif<select value={reportReason} onChange={e=>setReportReason(e.target.value)} style={fieldStyle}><option value="harassment">Harcèlement</option><option value="spam">Spam</option><option value="impersonation">Usurpation d'identité</option><option value="inappropriate">Contenu inapproprié</option><option value="scam">Arnaque ou tromperie</option><option value="other">Autre</option></select></label><label style={{display:'block',fontSize:12,marginTop:10}}>Détails (facultatif)<textarea value={reportDetails} onChange={e=>setReportDetails(e.target.value)} maxLength={2000} rows={4} style={{...fieldStyle,minHeight:90}} placeholder="Décris brièvement le problème…"/></label><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}><button className="follow-button" onClick={()=>setReportTarget(null)}>Annuler</button><button className="publish-button" disabled={reportBusy} onClick={submitAccountReport}>{reportBusy?'Envoi…':'Envoyer le signalement'}</button></div></section></div>}
+          {activeNav === 'Fonctions membres' && <MemberFeatures userId={user.id} onlineUserIds={onlineUserIds} isAdmin={isAdmin} onNavigate={setActiveNav} onNotice={notify} />}
           {activeNav === 'Studio créateur' && <CreatorStudio userId={user.id} onNotice={notify} />}
           {activeNav === 'Mon profil' && <ProfileDashboard
             userId={user.id}
