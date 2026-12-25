@@ -13,7 +13,7 @@ const primary: CSSProperties = {border:0,borderRadius:10,padding:'10px 14px',bac
 const soft: CSSProperties = {border:'1px solid var(--border, #ddd)',borderRadius:10,padding:'9px 12px',background:'transparent',color:'inherit',cursor:'pointer',marginRight:6}
 const muted: CSSProperties = {fontSize:12,opacity:.68}
 const statusOptions = ['open','reviewing','resolved','dismissed']
-const permissionOptions = ['panel.access','security.view','sanctions.manage','reports.view','reports.manage','audit.view','members.view','members.manage','roles.view','roles.manage','verification.manage','support.view','support.manage','analytics.view','reports.export','features.manage','settings.view','settings.manage','announcements.manage','communities.view','communities.manage','backups.view','backups.manage','tasks.view','tasks.manage']
+const permissionOptions = ['panel.access','security.view','sanctions.manage','reports.view','reports.manage','audit.view','members.view','members.manage','roles.view','verification.manage','support.view','support.manage','analytics.view','reports.export','features.manage','settings.view','settings.manage','announcements.manage','communities.view','communities.manage','backups.view','backups.manage','tasks.view','tasks.manage']
 function downloadCsv(name:string, rows:Row[]) {
  const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))]
  const quote=(v:any)=>'"'+String(v??'').replace(/"/g,'""')+'"'
