@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
+import PersonalSpace from './features/PersonalSpace'
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -1299,7 +1300,7 @@ export default function App() {
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
-    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Support', icon: MessageCircle },
+    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Support', icon: MessageCircle },
   ]
 
   if (!user) return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
@@ -1495,6 +1496,22 @@ export default function App() {
               {!isVerified?<p style={{fontSize:12,color:'#92847b'}}>Les épingles sont réservées aux comptes certifiés.</p>:orderedVisiblePosts.filter(p=>p.user_id===user.id&&pinnedPostIds.includes(p.id)).length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune publication épinglée. Ouvre le menu ⋯ d’une de tes publications pour en épingler jusqu’à trois.</p>:orderedVisiblePosts.filter(p=>p.user_id===user.id&&pinnedPostIds.includes(p.id)).map(post=><article key={post.id} className="post-card" style={{marginBottom:10}}><span className="pinned-label">Publication épinglée</span>{post.caption&&<p className="post-copy">{post.caption}</p>}{post.mediaUrl&&(post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Publication épinglée"/>)}<span style={{fontSize:10,color:'#92847b'}}>{post.likes} j’aime · {post.comments} commentaires</span></article>)}
             </div>
           </section>}
+          {activeNav === 'Mon espace' && <PersonalSpace
+            onNavigate={(page) => {
+              if (page === 'Notifications') { setShowNotifications(true); void loadNotifications(); return }
+              if (page === 'Confidentialité') { setActiveNav('Paramètres'); return }
+              if (page === 'Création') { setActiveNav('Mon espace'); window.setTimeout(() => document.getElementById('dc-drafts')?.scrollIntoView({ behavior: 'smooth' }), 50); return }
+              setActiveNav(page)
+            }}
+            onUseDraft={(body) => setDraft(body)}
+            stats={{
+              posts: posts.filter(post => post.user_id === user.id).length,
+              likes: posts.filter(post => post.user_id === user.id).reduce((sum, post) => sum + post.likes, 0),
+              comments: posts.filter(post => post.user_id === user.id).reduce((sum, post) => sum + post.comments, 0),
+              following: following.length,
+              saved: savedPostIds.length
+            }}
+          />}
           {activeNav === 'Paramètres' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div><h1>Mon <span>profil.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Modifie les informations visibles par les autres membres.</p>
