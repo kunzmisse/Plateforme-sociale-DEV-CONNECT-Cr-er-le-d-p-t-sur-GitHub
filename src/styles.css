@@ -846,3 +846,10 @@ html[data-theme="dark"] .story-ring > div { border-color: #1b2635; }
   .theme-choice { width:100%; }
   .topbar .top-actions .theme-toggle { display:grid; width:34px; height:34px; padding:5px; }
 }
+
+
+/* Actions d’appel : séparation nette entre l’icône, le libellé et les deux boutons. */
+.chat-call-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.chat-call-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:36px;padding:8px 13px}
+.chat-call-button>span:first-child{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:1;font-size:15px}
+.chat-call-button>span+span{display:inline-block;line-height:1.2}
