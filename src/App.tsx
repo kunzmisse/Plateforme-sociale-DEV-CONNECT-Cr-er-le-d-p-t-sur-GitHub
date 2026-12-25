@@ -737,23 +737,28 @@ export default function App() {
   }
 
   async function startConversation(person: Profile) {
-    if (!supabase || !user || person.id === user.id) return
+    if (!supabase || !user) return
+    const {data:authData,error:authError}=await supabase.auth.getUser()
+    const authUser=authData.user
+    if(authError||!authUser){notify('Ta session a expiré. Reconnecte-toi puis réessaie.');return}
+    const authUserId=authUser.id
+    if(person.id===authUserId)return
     if (conversationStarts.current.has(person.id)) return
     conversationStarts.current.add(person.id)
     try {
       const existing = conversations.find(c => c.other?.id === person.id)
       if (existing) { setActiveConversation(existing.id); await loadDirectMessages(existing.id); return }
       // Recheck Supabase instead of relying only on the currently loaded UI state.
-      const { data: mine, error: mineError } = await supabase.from('dc_conversation_members').select('conversation_id').eq('user_id', user.id)
+      const { data: mine, error: mineError } = await supabase.from('dc_conversation_members').select('conversation_id').eq('user_id', authUserId)
       if (mineError) { notify(mineError.message); return }
       const ids = (mine ?? []).map(row => row.conversation_id)
       if (ids.length) {
         const { data: members, error: membersError } = await supabase.from('dc_conversation_members').select('conversation_id,user_id').in('conversation_id', ids)
         if (membersError) { notify(membersError.message); return }
-        const matching = (members ?? []).filter(row => row.user_id === user.id || row.user_id === person.id)
+        const matching = (members ?? []).filter(row => row.user_id === authUserId || row.user_id === person.id)
         const grouped = new Map<string, string[]>()
         matching.forEach(row => grouped.set(row.conversation_id, [...(grouped.get(row.conversation_id) ?? []), row.user_id]))
-        const foundId = [...grouped.entries()].find(([, membersForRoom]) => membersForRoom.length === 2 && membersForRoom.includes(user.id) && membersForRoom.includes(person.id))?.[0]
+        const foundId = [...grouped.entries()].find(([, membersForRoom]) => membersForRoom.length === 2 && membersForRoom.includes(authUserId) && membersForRoom.includes(person.id))?.[0]
         if (foundId) {
           const { data: found } = await supabase.from('dc_conversations').select('id,title,created_at').eq('id', foundId).single()
           if (found) {
@@ -764,9 +769,9 @@ export default function App() {
           }
         }
       }
-      const { data: conv, error } = await supabase.from('dc_conversations').insert({ created_by: user.id }).select('id,title,created_at').single()
+      const { data: conv, error } = await supabase.from('dc_conversations').insert({ created_by: authUserId }).select('id,title,created_at').single()
       if (error || !conv) { notify(error?.message || 'Conversation impossible.'); return }
-      const { error: memberError } = await supabase.from('dc_conversation_members').insert([{ conversation_id: conv.id, user_id: user.id }, { conversation_id: conv.id, user_id: person.id }])
+      const { error: memberError } = await supabase.from('dc_conversation_members').insert([{ conversation_id: conv.id, user_id: authUserId }, { conversation_id: conv.id, user_id: person.id }])
       if (memberError) { await supabase.from('dc_conversations').delete().eq('id', conv.id); notify(memberError.message); return }
       setConversations(current => [{ ...conv, other: person }, ...current])
       setActiveConversation(conv.id)
