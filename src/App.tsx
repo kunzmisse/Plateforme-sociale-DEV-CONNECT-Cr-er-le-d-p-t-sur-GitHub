@@ -82,7 +82,19 @@ export default function App() {
   const [supportMessage, setSupportMessage] = useState('')
   const [supportBusy, setSupportBusy] = useState(false)
   const [myTickets, setMyTickets] = useState<Array<{id:string;category:string;subject:string;message:string;status:string;admin_reply:string;created_at:string}>>([])
+  const [pinnedPostIds,setPinnedPostIds]=useState<string[]>([])
+  const [creatorStats,setCreatorStats]=useState({posts:0,likes:0,comments:0,views:0,followers:0})
+  const [bannerUrl,setBannerUrl]=useState('')
+  const [accentColor,setAccentColor]=useState('#ff812e')
+  const [profileLink,setProfileLink]=useState('')
+  const [allowComments,setAllowComments]=useState(true)
+  const [messagesFrom,setMessagesFrom]=useState<'everyone'|'following'|'nobody'>('everyone')
+  const [creatorToolsBusy,setCreatorToolsBusy]=useState(false)
+  const [liveChatEnabled,setLiveChatEnabled]=useState(true)
+  const [liveSlowMode,setLiveSlowMode]=useState(0)
+  const [liveSettingsBusy,setLiveSettingsBusy]=useState(false)
   const isAdmin = user?.app_metadata?.role === 'admin'
+  const isVerified = !!user && verifiedUserIds.includes(user.id)
   const fileInput = useRef<HTMLInputElement>(null)
   const storyInput = useRef<HTMLInputElement>(null)
 
@@ -378,6 +390,58 @@ export default function App() {
     if (result.error) notify(result.error.message)
     else if (authMode === 'signup' && !result.data.session) notify('Compte créé. Vérifiez votre e-mail pour confirmer votre inscription.')
     else notify(authMode === 'signup' ? 'Compte créé !' : 'Connexion réussie.')
+  }
+
+  async function loadCreatorTools() {
+    if(!supabase||!user||!isVerified)return
+    const [pins,custom,privacy,ownPosts,followers]=await Promise.all([
+      supabase.from('dc_post_pins').select('post_id,position').eq('user_id',user.id).order('position'),
+      supabase.from('dc_profile_customizations').select('banner_url,accent_color,profile_link').eq('user_id',user.id).maybeSingle(),
+      supabase.from('dc_privacy_settings').select('allow_comments,allow_messages_from').eq('user_id',user.id).maybeSingle(),
+      supabase.from('dc_posts').select('id').eq('user_id',user.id),
+      supabase.from('dc_follows').select('follower_id',{count:'exact',head:true}).eq('followed_id',user.id)
+    ])
+    if(!pins.error)setPinnedPostIds((pins.data??[]).map(x=>x.post_id))
+    if(custom.data){setBannerUrl(custom.data.banner_url??'');setAccentColor(custom.data.accent_color??'#ff812e');setProfileLink(custom.data.profile_link??'')}
+    if(privacy.data){setAllowComments(privacy.data.allow_comments);setMessagesFrom(privacy.data.allow_messages_from)}
+    const ids=(ownPosts.data??[]).map(p=>p.id)
+    const [likes,comments,views]=ids.length?await Promise.all([
+      supabase.from('dc_likes').select('post_id').in('post_id',ids),
+      supabase.from('dc_comments').select('post_id').in('post_id',ids),
+      supabase.from('dc_post_views').select('post_id').in('post_id',ids)
+    ]):[{data:[]},{data:[]},{data:[]}]
+    setCreatorStats({posts:ids.length,likes:likes.data?.length??0,comments:comments.data?.length??0,views:views.data?.length??0,followers:followers.count??0})
+  }
+
+  async function saveCreatorTools() {
+    if(!supabase||!user||!isVerified||creatorToolsBusy)return
+    const cleanBanner=bannerUrl.trim(),cleanLink=profileLink.trim()
+    if(cleanBanner&&!/^https?:\/\//i.test(cleanBanner)){notify('Le lien de bannière doit commencer par https:// ou http://');return}
+    if(cleanLink&&!/^https?:\/\//i.test(cleanLink)){notify('Le lien du profil doit commencer par https:// ou http://');return}
+    setCreatorToolsBusy(true)
+    const [customResult,privacyResult]=await Promise.all([
+      supabase.from('dc_profile_customizations').upsert({user_id:user.id,banner_url:cleanBanner||null,accent_color:accentColor,profile_link:cleanLink||null,updated_at:new Date().toISOString()},{onConflict:'user_id'}),
+      supabase.from('dc_privacy_settings').upsert({user_id:user.id,allow_comments:allowComments,allow_messages_from:messagesFrom,updated_at:new Date().toISOString()},{onConflict:'user_id'})
+    ])
+    setCreatorToolsBusy(false)
+    if(customResult.error||privacyResult.error){notify('Enregistrement incomplet : '+(customResult.error?.message||privacyResult.error?.message));return}
+    notify('Options avancées enregistrées.')
+  }
+
+  async function togglePinnedPost(post:Post) {
+    if(!supabase||!user||!isVerified||post.user_id!==user.id)return
+    if(pinnedPostIds.includes(post.id)){
+      const {error}=await supabase.from('dc_post_pins').delete().eq('user_id',user.id).eq('post_id',post.id)
+      if(error){notify('Impossible de désépingler : '+error.message);return}
+      setPinnedPostIds(ids=>ids.filter(id=>id!==post.id));notify('Publication désépinglée.');return
+    }
+    if(pinnedPostIds.length>=3){notify('Tu peux épingler au maximum 3 publications.');return}
+    const {data:existing}=await supabase.from('dc_post_pins').select('position').eq('user_id',user.id)
+    const used=(existing??[]).map(x=>x.position)
+    const position=[1,2,3].find(n=>!used.includes(n))??1
+    const {error}=await supabase.from('dc_post_pins').insert({user_id:user.id,post_id:post.id,position})
+    if(error){notify('Épinglage impossible : '+error.message);return}
+    setPinnedPostIds(ids=>[...ids,post.id]);notify('Publication épinglée sur ton profil.')
   }
 
   async function saveProfile() {
@@ -746,6 +810,41 @@ export default function App() {
     if (error) notify(error.message); else { setCommunityDraft(''); await loadCommunityPosts(activeCommunity) }
   }
 
+  async function loadLiveSettings(roomId:string) {
+    if(!supabase)return
+    const {data,error}=await supabase.from('dc_live_room_settings').select('chat_enabled,slow_mode_seconds').eq('room_id',roomId).maybeSingle()
+    if(error){setLiveMediaError('Options LIVE indisponibles : '+error.message);return}
+    if(data){setLiveChatEnabled(data.chat_enabled);setLiveSlowMode(data.slow_mode_seconds)}
+    else {setLiveChatEnabled(true);setLiveSlowMode(0)}
+  }
+
+  async function saveLiveSettings(next:{chat_enabled?:boolean;slow_mode_seconds?:number}) {
+    if(!supabase||!user||!activeLiveRoom||!isVerified||liveSettingsBusy)return
+    const room=liveRooms.find(r=>r.id===activeLiveRoom)
+    if(room?.host_id!==user.id){notify('Seul l’hôte certifié peut modifier ces options.');return}
+    setLiveSettingsBusy(true)
+    const {error}=await supabase.from('dc_live_room_settings').upsert({
+      room_id:activeLiveRoom,host_id:user.id,chat_enabled:next.chat_enabled??liveChatEnabled,
+      slow_mode_seconds:next.slow_mode_seconds??liveSlowMode,updated_at:new Date().toISOString()
+    },{onConflict:'room_id'})
+    setLiveSettingsBusy(false)
+    if(error){notify('Modification LIVE impossible : '+error.message);return}
+    if(next.chat_enabled!==undefined)setLiveChatEnabled(next.chat_enabled)
+    if(next.slow_mode_seconds!==undefined)setLiveSlowMode(next.slow_mode_seconds)
+    notify('Options LIVE mises à jour.')
+  }
+
+  async function removeLiveParticipant(participantId:string) {
+    if(!supabase||!user||!activeLiveRoom||!isVerified)return
+    const {error}=await supabase.rpc('dc_host_remove_live_participant',{p_room_id:activeLiveRoom,p_user_id:participantId})
+    if(error){notify('Retrait impossible : '+error.message);return}
+    peerConnections.current.get(participantId)?.close()
+    peerConnections.current.delete(participantId)
+    setRemoteLiveStreams(current=>{const next={...current};delete next[participantId];return next})
+    await loadLiveParticipants(activeLiveRoom)
+    notify('Participant retiré du LIVE.')
+  }
+
   async function loadLiveRooms() {
     if (!supabase) return
     const { data, error } = await supabase.from('dc_live_rooms').select('id,host_id,title,description,created_at,status').eq('status', 'live').order('created_at', { ascending: false })
@@ -990,6 +1089,11 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if(!activeLiveRoom)return
+    void loadLiveSettings(activeLiveRoom)
+  },[activeLiveRoom])
+
+  useEffect(() => {
     if (!activeLiveRoom || activeNav !== 'En direct') return
     void loadLiveMessages(activeLiveRoom)
     const timer = window.setInterval(() => { void loadLiveMessages(activeLiveRoom) }, 3000)
@@ -998,6 +1102,18 @@ export default function App() {
 
   const filteredPosts = posts.filter(post => `${post.profile?.display_name ?? ''} ${post.caption}`.toLowerCase().includes(query.toLowerCase()))
   const visiblePosts=(activeNav==='Enregistrés'?filteredPosts.filter(p=>p.saved):activeNav==='Vidéos'?filteredPosts.filter(p=>p.media_type==='video'):feedMode==='following'?filteredPosts.filter(p=>following.includes(p.user_id)||p.user_id===user?.id):filteredPosts).sort((a,b)=>feedMode==='popular'?b.likes-a.likes:new Date(b.created_at).getTime()-new Date(a.created_at).getTime())
+  const orderedVisiblePosts=[...visiblePosts].sort((a,b)=>{
+    const ap=pinnedPostIds.indexOf(a.id),bp=pinnedPostIds.indexOf(b.id)
+    if(ap!==-1||bp!==-1)return (ap===-1?99:ap)-(bp===-1?99:bp)
+    return 0
+  })
+  useEffect(()=>{
+    if(!supabase||!user)return
+    const rows=visiblePosts.filter(p=>p.user_id!==user.id).map(p=>({post_id:p.id,viewer_id:user.id}))
+    if(rows.length)void supabase.from('dc_post_views').upsert(rows,{onConflict:'post_id,viewer_id',ignoreDuplicates:true})
+  },[user?.id,visiblePosts.map(p=>p.id).join(',')])
+  useEffect(()=>{if(isVerified)void loadCreatorTools();else{setPinnedPostIds([]);setCreatorStats({posts:0,likes:0,comments:0,views:0,followers:0})}},[user?.id,isVerified,posts.length])
+
   const storyGroups = Array.from(stories.reduce((map, story) => {
     const group = map.get(story.user_id) ?? { userId:story.user_id, profile:story.profile, items:[] as Story[] }
     group.items.push(story)
@@ -1090,10 +1206,10 @@ export default function App() {
             <div className="composer-bottom"><div className="composer-tools"><button onClick={()=>{if(fileInput.current){fileInput.current.accept='image/*';fileInput.current.click()}}}><ImagePlus size={17}/> Photo</button><button onClick={()=>{if(fileInput.current){fileInput.current.accept='video/mp4,video/webm,video/quicktime';fileInput.current.click()}}}><Video size={17}/> Vidéo</button><button onClick={()=>setDraft(v=>v+' #') }><Hash size={17}/> Sujet</button></div><button className="publish-button" onClick={publishPost} disabled={!draft.trim()&&!selectedFile}><Send size={15}/> Publier</button></div>
           </section>
           <div className="feed-tabs"><button className="selected" onClick={()=>setFeedMode(m=>m==='recent'?'popular':'recent')}>{feedMode==='popular'?'Les plus aimées':'Publications récentes'} <i/></button></div>
-          <div className="posts-list">{visiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:visiblePosts.map(post=><article className="post-card" key={post.id}>
+          <div className="posts-list">{orderedVisiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:orderedVisiblePosts.map(post=><article className="post-card" key={post.id}>
             <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author"><strong>{post.profile?.display_name || 'Membre DEV CONNECT'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
-            {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px',flexWrap:'wrap'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
-            {post.caption && <p className="post-copy">{post.caption}</p>}
+            {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px',flexWrap:'wrap'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{isVerified&&post.user_id===user.id&&<button className="follow-button" onClick={()=>void togglePinnedPost(post)}>{pinnedPostIds.includes(post.id)?'Désépingler':'Épingler sur mon profil'}</button>}{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
+            {pinnedPostIds.includes(post.id)&&<span className="pinned-label">Publication épinglée</span>}{post.caption && <p className="post-copy">{post.caption}</p>}
             {post.mediaUrl && (post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Média publié"/> )}
             <div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18} fill={post.liked?'currentColor':'none'}/> {post.likes}</button><button onClick={()=>commentsFor===post.id?setCommentsFor(null):loadComments(post.id)}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button><button aria-label={post.saved?'Retirer des favoris':'Ajouter aux favoris'} className={post.saved?'save-action saved':'save-action'} onClick={()=>toggleSaved(post)}><Bookmark size={18} fill={post.saved?'currentColor':'none'}/></button></div>
             {commentsFor===post.id && <div style={{padding:'0 18px 16px'}}>{(comments[post.id]??[]).map(c=><p key={c.id} style={{fontSize:12,margin:'8px 0'}}>{c.body}</p>)}<div style={{display:'flex',gap:8}}><input value={commentDrafts[post.id]??''} onChange={e=>setCommentDrafts(v=>({...v,[post.id]:e.target.value}))} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={()=>addComment(post.id)}>Envoyer</button></div></div>}
@@ -1128,6 +1244,27 @@ export default function App() {
             <label style={{display:'block',fontSize:12,marginTop:10}}>Identifiant<input value={profileUsername} onChange={e=>setProfileUsername(e.target.value)} placeholder="mon_identifiant" style={fieldStyle} maxLength={24}/></label>
             <label style={{display:'block',fontSize:12,marginTop:10}}>Bio<textarea value={profileBio} onChange={e=>setProfileBio(e.target.value)} style={{...fieldStyle,minHeight:100}} maxLength={240}/></label>
             <button className="publish-button" style={{marginTop:14}} disabled={profileBusy} onClick={saveProfile}>{profileBusy?'Enregistrement…':'Enregistrer le profil'}</button>
+            {isVerified&&<section style={{marginTop:24,padding:16,border:'1px solid #f1dfd0',borderRadius:14,background:'#fffaf5'}}>
+              <div className="eyebrow"><Sparkles size={14}/> AVANTAGES DU COMPTE CERTIFIÉ</div>
+              <h2 style={{fontSize:19,margin:'8px 0'}}>Statistiques créateur</h2>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(105px,1fr))',gap:9,marginTop:12}}>
+                {[['Publications',creatorStats.posts],['J’aime',creatorStats.likes],['Commentaires',creatorStats.comments],['Vues uniques',creatorStats.views],['Abonnés',creatorStats.followers]].map(([label,value])=><div key={String(label)} style={{background:'#fff',border:'1px solid #f0e5dc',borderRadius:10,padding:12}}><strong style={{display:'block',fontSize:21}}>{value}</strong><span style={{fontSize:10,color:'#92847b'}}>{label}</span></div>)}
+              </div>
+              <h2 style={{fontSize:17,margin:'20px 0 6px'}}>Personnalisation du profil</h2>
+              <label style={{display:'block',fontSize:12}}>URL de la bannière (image publique)<input value={bannerUrl} onChange={e=>setBannerUrl(e.target.value)} placeholder="https://…" style={fieldStyle}/></label>
+              <label style={{display:'block',fontSize:12,marginTop:10}}>Couleur d’accent<input type="color" value={accentColor} onChange={e=>setAccentColor(e.target.value)} style={{...fieldStyle,height:46,padding:5,maxWidth:110}}/></label>
+              <label style={{display:'block',fontSize:12,marginTop:10}}>Lien public du profil<input value={profileLink} onChange={e=>setProfileLink(e.target.value)} placeholder="https://ton-site.example" style={fieldStyle}/></label>
+              {bannerUrl&&/^https?:\/\//i.test(bannerUrl)&&<div style={{height:90,borderRadius:10,marginTop:10,backgroundImage:'url('+bannerUrl+')',backgroundSize:'cover',backgroundPosition:'center'}}/>}
+              <h2 style={{fontSize:17,margin:'20px 0 6px'}}>Confidentialité avancée</h2>
+              <label style={{display:'flex',alignItems:'center',gap:9,fontSize:12,marginTop:10}}><input type="checkbox" checked={allowComments} onChange={e=>setAllowComments(e.target.checked)}/> Autoriser les commentaires sur mes publications</label>
+              <label style={{display:'block',fontSize:12,marginTop:12}}>Qui peut m’envoyer des messages ?
+                <select value={messagesFrom} onChange={e=>setMessagesFrom(e.target.value as 'everyone'|'following'|'nobody')} style={fieldStyle}>
+                  <option value="everyone">Tout le monde</option><option value="following">Les comptes que je suis</option><option value="nobody">Personne</option>
+                </select>
+              </label>
+              <button className="publish-button" style={{marginTop:14}} disabled={creatorToolsBusy} onClick={saveCreatorTools}>{creatorToolsBusy?'Enregistrement…':'Enregistrer mes options avancées'}</button>
+              <p style={{fontSize:10,color:'#92847b',marginBottom:0}}>Ces outils sont disponibles tant que le badge orange reste actif. Les règles de confidentialité sont aussi appliquées côté base de données.</p>
+            </section>}
           </section>}
           {activeNav === 'En direct' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow">LIVE DEV CONNECT · AUDIO EN DIRECT</div><h1>En direct <span>ensemble.</span></h1>
@@ -1157,12 +1294,17 @@ export default function App() {
                 <div className="live-participant-card"><div className="live-profile-avatar">{(profile?.display_name||'MO').slice(0,2).toUpperCase()}</div><strong>{profile?.display_name||'Moi'}</strong><span>{liveMuted?'Micro coupé':'Micro actif'}</span></div>
                 {Object.entries(remoteLiveStreams).map(([participantId,stream])=><div className="live-participant-card" key={participantId}>
                   <audio autoPlay playsInline ref={el=>{if(el&&el.srcObject!==stream){el.srcObject=stream;void el.play().catch(()=>setLiveMediaError('Clique dans la page pour autoriser la lecture audio.'))}}} />
-                  <div className="live-profile-avatar">{(liveParticipantProfiles[participantId]?.display_name||'DC').slice(0,2).toUpperCase()}</div><strong>{liveParticipantProfiles[participantId]?.display_name||'Participant'}</strong><span>Connecté</span>
+                  <div className="live-profile-avatar">{(liveParticipantProfiles[participantId]?.display_name||'DC').slice(0,2).toUpperCase()}</div><strong>{liveParticipantProfiles[participantId]?.display_name||'Participant'}</strong><span>Connecté</span>{isVerified&&liveRooms.find(r=>r.id===activeLiveRoom)?.host_id===user.id&&<button className="follow-button" style={{marginTop:6}} onClick={()=>void removeLiveParticipant(participantId)}>Retirer</button>}
                 </div>)}
               </div>
+              {isVerified&&liveRooms.find(r=>r.id===activeLiveRoom)?.host_id===user.id&&<div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginTop:14,padding:12,background:'#fff8f1',borderRadius:10}}>
+                <strong style={{fontSize:12}}>Outils LIVE certifiés</strong>
+                <label style={{fontSize:11,display:'flex',alignItems:'center',gap:6}}><input type="checkbox" checked={liveChatEnabled} disabled={liveSettingsBusy} onChange={e=>void saveLiveSettings({chat_enabled:e.target.checked})}/> Chat activé</label>
+                <label style={{fontSize:11}}>Mode lent <select value={liveSlowMode} disabled={liveSettingsBusy} onChange={e=>void saveLiveSettings({slow_mode_seconds:Number(e.target.value)})} style={{padding:6,border:'1px solid #eee',borderRadius:7}}><option value={0}>Désactivé</option><option value={5}>5 s</option><option value={10}>10 s</option><option value={30}>30 s</option></select></label>
+              </div>}
               <strong style={{display:'block',marginTop:16}}>Chat du LIVE</strong>
-              <div style={{maxHeight:240,overflowY:'auto'}}>{liveMessages.map(m=><p key={m.id} style={{fontSize:13}}>{m.user_id===user.id?'Moi':'Membre'} : {m.body}</p>)}</div>
-              <div style={{display:'flex',gap:8}}><input value={liveDraft} onChange={e=>setLiveDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendLiveMessage()}} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendLiveMessage}>Envoyer</button></div>
+              {!liveChatEnabled?<p style={{fontSize:12,color:'#92847b'}}>Le chat est désactivé par l’hôte.</p>:<><div style={{maxHeight:240,overflowY:'auto'}}>{liveMessages.map(m=><p key={m.id} style={{fontSize:13}}>{m.user_id===user.id?'Moi':'Membre'} : {m.body}</p>)}</div>
+              <div style={{display:'flex',gap:8}}><input value={liveDraft} onChange={e=>setLiveDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendLiveMessage()}} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendLiveMessage}>Envoyer</button></div></>}
             </div>}
           </section>}
         </main>
