@@ -66,3 +66,24 @@
 
 /* Reels DEV CONNECT */
 .reels-page{display:grid;gap:18px}.reels-list{display:flex;flex-direction:column;align-items:center;gap:18px;max-height:calc(100vh - 180px);overflow-y:auto;scroll-snap-type:y mandatory;padding:4px 0 18px}.reel-card{position:relative;overflow:hidden;border-radius:18px;background:#1c1714;width:min(100%,440px);min-height:420px;max-height:680px;scroll-snap-align:start;flex:none}.reel-card video{width:100%;height:min(68vh,680px);min-height:360px;object-fit:cover;display:block}.reel-caption{position:absolute;left:0;right:0;bottom:0;padding:38px 16px 14px;color:#fff;background:linear-gradient(transparent,#000b)}.reel-caption p{font-size:12px;line-height:1.5}.reel-caption .post-actions{border-color:#ffffff30}.reel-caption .post-actions button{color:#fff}.reel-caption .post-actions button.liked{color:#ff8da0}
+
+
+/* Messagerie responsive : cartes empilées sur téléphone */
+.messages-layout{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr);gap:16px;align-items:start;min-width:0}
+.messages-members,.messages-chat{min-width:0;border:1px solid #eee;border-radius:14px;padding:14px;background:#fffdfa}
+.messages-members{overflow:hidden}
+.message-member-row{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #eee;min-width:0}
+.message-member-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.message-member-row .follow-button{width:auto;min-width:64px;height:36px;padding:0 12px;flex:0 0 auto;font-size:12px;white-space:nowrap}
+.messages-chat{display:flex;flex-direction:column;min-height:220px;overflow:hidden}
+.messages-chat>strong{font-size:16px;overflow-wrap:anywhere}
+.messages-chat input{min-width:0}
+@media(max-width:760px){
+ .messages-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+ .messages-members,.messages-chat{width:100%;padding:13px;border-radius:13px}
+ .messages-members{max-height:none}
+ .message-member-row{gap:8px;padding:11px 0}
+ .message-member-row .follow-button{min-width:68px;height:38px;padding:0 10px}
+ .messages-chat{min-height:180px}
+ .messages-chat>div[style*="maxHeight"]{max-height:300px!important}
+}
