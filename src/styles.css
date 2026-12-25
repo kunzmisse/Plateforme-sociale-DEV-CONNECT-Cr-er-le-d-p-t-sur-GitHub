@@ -31,3 +31,19 @@
   .live-participant-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .live-participant-card{min-height:132px;padding:14px 8px}
 }
+
+
+/* Cloche et annonces globales */
+.notification-button{position:relative}
+.notification-button .notification-count{position:absolute;top:-1px;right:-2px;min-width:17px;height:17px;padding:0 4px;border:2px solid #fffdfa;border-radius:20px;background:#e94f45;color:#fff;font-size:9px;font-style:normal;font-weight:800;display:grid;place-items:center}
+.announcement-list{max-height:360px;overflow:auto}
+.announcement-item{padding:12px 10px;margin:8px 0;border:1px solid #f0e5dc;border-radius:11px;background:#fffdfa;cursor:pointer}
+.announcement-item.unread{background:#fff8e4;border-color:#f0d47a}
+.announcement-item-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.announcement-item-heading strong{font-size:13px;color:#403222}
+.announcement-item-heading span{font-size:9px;font-weight:800;color:#8a6500;background:#ffe69a;border-radius:20px;padding:4px 7px}
+.announcement-item p{font-size:12px;line-height:1.55;white-space:pre-wrap;margin:8px 0;color:#66594c}
+.announcement-item small{font-size:10px;color:#998a7d}
+.broadcast-card{display:grid;gap:12px}
+.broadcast-card .section-heading{margin-bottom:2px}
+.broadcast-card .publish-button{justify-self:start}
