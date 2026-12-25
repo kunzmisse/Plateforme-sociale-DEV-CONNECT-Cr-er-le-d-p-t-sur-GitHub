@@ -142,19 +142,19 @@ export default function App() {
     let alive = true
     async function loadAdmin() {
       setAdminLoading(true)
-      const [membersResult, postsResult, messagesResult, communitiesResult, liveResult, liveRowsResult] = await Promise.all([
+      const [membersResult, postsResult, dashboardResult, liveRowsResult] = await Promise.all([
         supabase!.from('dc_profiles').select('id,username,display_name,created_at').order('created_at', { ascending: false }).limit(200),
         supabase!.from('dc_posts').select('id,user_id,caption,media_type,media_path,created_at').order('created_at', { ascending: false }).limit(200),
-        supabase!.from('dc_messages').select('*', { count: 'exact', head: true }),
-        supabase!.from('dc_communities').select('*', { count: 'exact', head: true }),
-        supabase!.from('dc_live_rooms').select('*', { count: 'exact', head: true }),
+        supabase!.rpc('dc_admin_dashboard_counts'),
         supabase!.from('dc_live_rooms').select('id,title,host_id,created_at,status').eq('status','live').order('created_at',{ascending:false}).limit(50)
       ])
       if (!alive) return
       if (membersResult.error || postsResult.error) notify('Chargement admin impossible : ' + (membersResult.error?.message || postsResult.error?.message))
       setAdminProfiles(membersResult.data ?? [])
       setAdminPosts(postsResult.data ?? [])
-      setAdminStats({ messages: messagesResult.count ?? 0, communities: communitiesResult.count ?? 0, liveRooms: liveResult.count ?? 0 })
+      const dashboard = dashboardResult.data?.[0]
+      if (dashboardResult.error) notify('Statistiques admin indisponibles : ' + dashboardResult.error.message)
+      setAdminStats({ messages: Number(dashboard?.message_count ?? 0), communities: Number(dashboard?.community_count ?? 0), liveRooms: Number(dashboard?.live_room_count ?? 0) })
       setAdminLiveRooms(liveRowsResult.data ?? [])
       setAdminLoading(false)
     }
