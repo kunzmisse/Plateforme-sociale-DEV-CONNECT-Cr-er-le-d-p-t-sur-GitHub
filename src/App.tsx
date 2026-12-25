@@ -279,7 +279,8 @@ export default function App() {
       if(alive)setAdminPermissions(role?.permissions??[])
     }
     void loadAdminPermissions()
-    return ()=>{alive=false}
+    const channel=supabase.channel('dc-admin-role-assignment-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'dc_admin_role_assignments',filter:'user_id=eq.'+user.id},()=>{void loadAdminPermissions()}).subscribe()
+    return ()=>{alive=false;void supabase!.removeChannel(channel)}
   }, [user?.id,user?.app_metadata?.role])
 
   useEffect(() => {
