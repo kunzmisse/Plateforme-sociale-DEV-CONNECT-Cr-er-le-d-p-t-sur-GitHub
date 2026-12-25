@@ -8,6 +8,7 @@ import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import PersonalSpace from './features/PersonalSpace'
 import AdvancedSpaces from './features/AdvancedSpaces'
+import ProfileDashboard from './features/ProfileDashboard'
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -25,6 +26,7 @@ function Avatar({ initials, tone = 'orange', small = false }: { initials: string
 export default function App() {
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [viewedProfileId, setViewedProfileId] = useState<string>('')
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -1321,7 +1323,7 @@ export default function App() {
       <div className="layout">
         <aside className={`sidebar ${mobileMenu?'sidebar-open':''}`}>
           {isVerified&&bannerUrl&&/^https?:\/\//i.test(bannerUrl)&&<div aria-label="Bannière du profil" style={{height:76,borderRadius:13,marginBottom:10,backgroundImage:'url('+bannerUrl+')',backgroundSize:'cover',backgroundPosition:'center'}}/>}
-          <div className="profile-mini"><Avatar initials={(profile?.display_name || user.email || 'DC').slice(0,2).toUpperCase()} tone="violet"/><div><strong style={{color:isVerified?accentColor:undefined}}>{profile?.display_name || user.email} {verifiedUserIds.includes(user.id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>@{profile?.username || 'membre'}</span></div></div>
+          <div className="profile-mini" role="button" tabIndex={0} onClick={()=>{setViewedProfileId(user.id);setActiveNav("Mon profil")}} onKeyDown={e=>{if(e.key==="Enter"){setViewedProfileId(user.id);setActiveNav("Mon profil")}}}><Avatar initials={(profile?.display_name || user.email || 'DC').slice(0,2).toUpperCase()} tone="violet"/><div><strong style={{color:isVerified?accentColor:undefined}}>{profile?.display_name || user.email} {verifiedUserIds.includes(user.id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>@{profile?.username || 'membre'}</span></div></div>
           {isVerified&&profileLink&&/^https?:\/\//i.test(profileLink)&&<a href={profileLink} target="_blank" rel="noreferrer" style={{fontSize:11,color:accentColor,padding:'8px 7px',display:'block',textDecoration:'none'}}>↗ Mon lien public</a>}
           <div className="side-label">MENU PRINCIPAL</div>
           <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label==='Explorer') { void refreshFeed(); }}}><Icon size={19}/><span>{label}</span></button>)}{isAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
@@ -1373,7 +1375,7 @@ export default function App() {
           </section>
           <div className="feed-tabs"><button className="selected" onClick={()=>setFeedMode(m=>m==='recent'?'popular':'recent')}>{feedMode==='popular'?'Les plus aimées':'Publications récentes'} <i/></button></div>
           <div className="posts-list">{orderedVisiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:orderedVisiblePosts.map(post=><article className="post-card" key={post.id}>
-            <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author"><strong>{post.profile?.display_name || 'Membre DEV CONNECT'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
+            <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author" role="button" tabIndex={0} onClick={()=>{setViewedProfileId(post.user_id);setActiveNav("Mon profil")}}><strong>{post.profile?.display_name || 'Membre DEV CONNECT'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
             {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px',flexWrap:'wrap'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{isVerified&&post.user_id===user.id&&<button className="follow-button" onClick={()=>void togglePinnedPost(post)}>{pinnedPostIds.includes(post.id)?'Désépingler':'Épingler sur mon profil'}</button>}{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
             {pinnedPostIds.includes(post.id)&&<span className="pinned-label">Publication épinglée</span>}{post.caption && <p className="post-copy">{post.caption}</p>}
             {post.mediaUrl && (post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Média publié"/> )}
@@ -1486,17 +1488,15 @@ export default function App() {
             {myTickets.length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune demande envoyée pour le moment.</p>:myTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · {t.status} · {new Date(t.created_at).toLocaleString('fr-FR')}</div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,background:'#f5f0eb',padding:10,borderRadius:8}}>Réponse du support : {t.admin_reply}</p>}</div>)}
           </section>}
           {reportTarget && <div style={{position:'fixed',inset:0,background:'rgba(20,15,12,.55)',zIndex:1000,display:'grid',placeItems:'center',padding:18}}><section className="right-card" style={{width:'min(100%,480px)',padding:22}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Signaler {reportTarget.name}</strong><button className="icon-button" onClick={()=>setReportTarget(null)}><X size={18}/></button></div><p style={{fontSize:12,color:'#92847b'}}>Le signalement sera examiné par l'équipe de modération et restera confidentiel.</p><label style={{display:'block',fontSize:12}}>Motif<select value={reportReason} onChange={e=>setReportReason(e.target.value)} style={fieldStyle}><option value="harassment">Harcèlement</option><option value="spam">Spam</option><option value="impersonation">Usurpation d'identité</option><option value="inappropriate">Contenu inapproprié</option><option value="scam">Arnaque ou tromperie</option><option value="other">Autre</option></select></label><label style={{display:'block',fontSize:12,marginTop:10}}>Détails (facultatif)<textarea value={reportDetails} onChange={e=>setReportDetails(e.target.value)} maxLength={2000} rows={4} style={{...fieldStyle,minHeight:90}} placeholder="Décris brièvement le problème…"/></label><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}><button className="follow-button" onClick={()=>setReportTarget(null)}>Annuler</button><button className="publish-button" disabled={reportBusy} onClick={submitAccountReport}>{reportBusy?'Envoi…':'Envoyer le signalement'}</button></div></section></div>}
-          {activeNav === 'Mon profil' && <section className="right-card" style={{padding:20,marginBottom:20}}>
-            <div style={{height:130,borderRadius:14,background:bannerUrl&&isVerified?'center/cover url('+bannerUrl+')':'linear-gradient(120deg,#ff9b55,#f36b1d)',marginBottom:16}}/>
-            <div className="eyebrow">MON ESPACE CRÉATEUR</div>
-            <h1 style={{color:isVerified?accentColor:undefined,margin:'8px 0'}}>{profile?.display_name||'Mon profil'} {isVerified&&<span className="verified-badge">✓</span>}</h1>
-            <p style={{fontSize:13,color:'#92847b'}}>@{profile?.username||'membre'} · {profile?.bio||'Bienvenue sur mon profil DEV CONNECT.'}</p>
-            {isVerified&&profileLink&&/^https?:\/\//i.test(profileLink)&&<a href={profileLink} target="_blank" rel="noreferrer" style={{color:accentColor,fontSize:12}}>↗ Visiter mon lien public</a>}
-            <div style={{borderTop:'1px solid #f0e5dc',marginTop:18,paddingTop:16}}>
-              <h2 style={{fontSize:18,margin:'0 0 12px'}}>Publications épinglées</h2>
-              {!isVerified?<p style={{fontSize:12,color:'#92847b'}}>Les épingles sont réservées aux comptes certifiés.</p>:orderedVisiblePosts.filter(p=>p.user_id===user.id&&pinnedPostIds.includes(p.id)).length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune publication épinglée. Ouvre le menu ⋯ d’une de tes publications pour en épingler jusqu’à trois.</p>:orderedVisiblePosts.filter(p=>p.user_id===user.id&&pinnedPostIds.includes(p.id)).map(post=><article key={post.id} className="post-card" style={{marginBottom:10}}><span className="pinned-label">Publication épinglée</span>{post.caption&&<p className="post-copy">{post.caption}</p>}{post.mediaUrl&&(post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Publication épinglée"/>)}<span style={{fontSize:10,color:'#92847b'}}>{post.likes} j’aime · {post.comments} commentaires</span></article>)}
-            </div>
-          </section>}
+          {activeNav === 'Mon profil' && <ProfileDashboard
+            userId={user.id}
+            profileId={viewedProfileId||user.id}
+            ownProfile={profile}
+            verified={verifiedUserIds.includes(viewedProfileId||user.id)}
+            onNavigate={setActiveNav}
+            onEdit={()=>setActiveNav('Paramètres')}
+            onNotice={notify}
+          />}
           {activeNav === 'Mon espace' && <PersonalSpace
             onNavigate={(page) => {
               if (page === 'Notifications') { setShowNotifications(true); void loadNotifications(); return }
