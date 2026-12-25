@@ -117,6 +117,7 @@ export default function App() {
   const [adminAuditRows,setAdminAuditRows]=useState<Array<{id:string;action:string;target_type:string;target_id:string|null;created_at:string}>>([])
   const [adminPermissions,setAdminPermissions]=useState<string[]>([])
   const [maintenanceState,setMaintenanceState]=useState<{enabled:boolean;message:string}>({enabled:false,message:'DEV CONNECT est temporairement en maintenance.'})
+  const [featureFlags,setFeatureFlags]=useState<Record<string,boolean>>({})
   const isAdmin = user?.app_metadata?.role === 'admin'
   const canAccessAdmin = isAdmin || adminPermissions.includes('panel.access')
   const isVerified = !!user && verifiedUserIds.includes(user.id)
@@ -251,6 +252,18 @@ export default function App() {
     }
     void loadMaintenance()
     const channel=supabase.channel('dc-maintenance-public-state').on('postgres_changes',{event:'*',schema:'public',table:'dc_admin_settings',filter:'setting_key=eq.maintenance_mode'},()=>{void loadMaintenance()}).subscribe()
+    return()=>{alive=false;void supabase!.removeChannel(channel)}
+  },[user?.id])
+
+  useEffect(() => {
+    if (!supabase || !user) { setFeatureFlags({}); return }
+    let alive=true
+    const loadFlags=async()=>{
+      const {data}=await supabase!.from('dc_admin_feature_flags').select('flag_key,enabled')
+      if(alive&&data)setFeatureFlags(Object.fromEntries(data.map(row=>[row.flag_key,!!row.enabled])))
+    }
+    void loadFlags()
+    const channel=supabase.channel('dc-public-feature-flags').on('postgres_changes',{event:'*',schema:'public',table:'dc_admin_feature_flags'},()=>{void loadFlags()}).subscribe()
     return()=>{alive=false;void supabase!.removeChannel(channel)}
   },[user?.id])
 
@@ -1436,6 +1449,9 @@ export default function App() {
     { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Fonctions membres', icon: Sparkles }, { label: 'Espace communautaire', icon: Sparkles }, { label: 'Support', icon: MessageCircle },
   ]
 
+  const featureNavKeys:Record<string,string>={'Reels':'reels','En direct':'live_audio','Communautés':'community_spaces'}
+  const visibleNavItems=navItems.filter(item=>{const key=featureNavKeys[item.label];return !key||featureFlags[key]!==false})
+
   if (!user) return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
 
   if (maintenanceState.enabled && !isAdmin) return <div className="app-shell" style={{minHeight:'100vh',display:'grid',placeItems:'center',padding:24}}><section className="composer-card" style={{maxWidth:520,padding:32,textAlign:'center'}}><div className="eyebrow"><ShieldCheck size={14}/> MAINTENANCE DEV CONNECT</div><h1>Nous revenons bientôt.</h1><p>{maintenanceState.message}</p><button className="follow-button" onClick={async()=>{await supabase?.auth.signOut()}}>Se déconnecter</button></section></div>
@@ -1458,7 +1474,7 @@ export default function App() {
           <div className="profile-mini" role="button" tabIndex={0} onClick={()=>{setViewedProfileId(user.id);setActiveNav("Mon profil")}} onKeyDown={e=>{if(e.key==="Enter"){setViewedProfileId(user.id);setActiveNav("Mon profil")}}}><Avatar initials={(profile?.display_name || user.email || 'DC').slice(0,2).toUpperCase()} tone="violet"/><div><strong style={{color:isVerified?accentColor:undefined}}>{profile?.display_name || user.email} {verifiedUserIds.includes(user.id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>@{profile?.username || 'membre'}</span></div></div>
           {isVerified&&profileLink&&/^https?:\/\//i.test(profileLink)&&<a href={profileLink} target="_blank" rel="noreferrer" style={{fontSize:11,color:accentColor,padding:'8px 7px',display:'block',textDecoration:'none'}}>↗ Mon lien public</a>}
           <div className="side-label">MENU PRINCIPAL</div>
-          <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label==='Explorer') { void refreshFeed(); }}}><Icon size={19}/><span>{label}</span></button>)}{canAccessAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
+          <nav className="main-nav">{visibleNavItems.map(({label,icon:Icon})=><button key={label} className={activeNav===label?'nav-item active':'nav-item'} onClick={()=>{setActiveNav(label);setMobileMenu(false);if(label==='Explorer') { void refreshFeed(); }}}><Icon size={19}/><span>{label}</span></button>)}{canAccessAdmin && <button className={activeNav==="Administration"?"nav-item active":"nav-item"} onClick={()=>{setActiveNav("Administration");setMobileMenu(false)}}><ShieldCheck size={19}/><span>Administration</span></button>}</nav>
           <div className="side-label topics-label">VOS SUJETS</div><div className="topic-list"><button onClick={()=>setQuery('design')}><i className="topic-dot dot-orange"/> Design</button><button onClick={()=>setQuery('développement')}><i className="topic-dot dot-blue"/> Développement</button><button onClick={()=>setQuery('entrepreneuriat')}><i className="topic-dot dot-purple"/> Entrepreneuriat</button><button onClick={()=>setQuery('inspiration')}><i className="topic-dot dot-green"/> Inspiration</button></div>
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>{setActiveNav('Paramètres');setMobileMenu(false)}}><Settings2 size={19}/><span>Paramètres</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
