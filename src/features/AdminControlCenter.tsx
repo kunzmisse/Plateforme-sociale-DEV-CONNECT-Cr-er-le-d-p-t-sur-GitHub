@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 
 type Row = Record<string, any>
@@ -7,7 +7,7 @@ type Tab = 'security'|'sanctions'|'reports'|'audit'|'members'|'roles'|'verificat
 const tabs: Array<[Tab,string,string]> = [
  ['security','Centre de sécurité','Surveillance DEV CONNECT'],['sanctions','Sanctions','Avertissements et restrictions'],['reports','Signalements','File de modération'],['audit','Journal d’audit','Historique append-only'],['members','Membres','Recherche et gestion'],['roles','Rôles et permissions','Accès de l’équipe'],['verification','Vérifications','Badges officiels'],['support','Support','Tickets et réponses'],['analytics','Analytiques','Indicateurs de la plateforme'],['activity','Activité en temps réel','Événements récents'],['exports','Rapports exportables','CSV'],['features','Fonctionnalités','Feature flags'],['settings','Paramètres généraux','Configuration'],['maintenance','Mode maintenance','Accès temporaire'],['announcements','Annonces','Messages aux membres'],['communities','Communautés','Espaces DEV CONNECT'],['backups','Sauvegardes','Suivi des contrôles'],['tasks','Tâches admin','Travail de l’équipe']
 ]
-const panel: React.CSSProperties = {background:'var(--card, #fff)',border:'1px solid var(--border, #eee)',borderRadius:16,padding:18,marginBottom:14}
+const panel: CSSProperties = {background:'var(--card, #fff)',border:'1px solid var(--border, #eee)',borderRadius:16,padding:18,marginBottom:14}
 const field: React.CSSProperties = {width:'100%',padding:'11px 12px',border:'1px solid var(--border, #ddd)',borderRadius:10,background:'var(--input, #fff)',color:'inherit',margin:'5px 0 10px',boxSizing:'border-box'}
 const primary: React.CSSProperties = {border:0,borderRadius:10,padding:'10px 14px',background:'#ef7b32',color:'#fff',fontWeight:700,cursor:'pointer',marginRight:8}
 const soft: React.CSSProperties = {border:'1px solid var(--border, #ddd)',borderRadius:10,padding:'9px 12px',background:'transparent',color:'inherit',cursor:'pointer',marginRight:6}
@@ -84,7 +84,7 @@ export default function AdminControlCenter({userId,permissions,superAdmin,onNoti
    .subscribe()
   return()=>{void supabase!.removeChannel(ch)}
  },[refresh])
- async function act(fn:()=>Promise<any>,message:string){
+ async function act(fn:()=>any,message:string){
   if(!supabase||busy)return
   setBusy(true)
   try{const r=await fn();if(r?.error)throw r.error;onNotice(message);await refresh()}
@@ -145,7 +145,7 @@ export default function AdminControlCenter({userId,permissions,superAdmin,onNoti
   downloadCsv('dev-connect-'+kind+'-'+new Date().toISOString().slice(0,10)+'.csv',source)
  }
  const card=(title:string,value:number,sub:string)=><div style={{...panel,margin:0,minWidth:120}}><div style={muted}>{title}</div><div style={{fontSize:28,fontWeight:800,margin:'5px 0'}}>{value.toLocaleString('fr-FR')}</div><div style={muted}>{sub}</div></div>
- const rows=(items:Row[],render:(r:Row)=>React.ReactNode,empty='Aucun élément.')=>items.length?items.map(r=><div key={r.id||r.user_id||r.setting_key} style={{padding:'12px 0',borderBottom:'1px solid var(--border,#eee)'}}>{render(r)}</div>):<p style={muted}>{empty}</p>
+ const rows=(items:Row[],render:(r:Row)=>ReactNode,empty='Aucun élément.')=>items.length?items.map(r=><div key={r.id||r.user_id||r.setting_key} style={{padding:'12px 0',borderBottom:'1px solid var(--border,#eee)'}}>{render(r)}</div>):<p style={muted}>{empty}</p>
  const content=()=>{
  switch(tab){
  case 'security':return <><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>{card('Signalements ouverts',(data.reports||[]).filter(r=>r.status==='open').length,'À examiner')}{card('Sanctions actives',(data.sanctions||[]).filter(s=>s.active&&(!s.expires_at||new Date(s.expires_at)>new Date())).length,'Restrictions en cours')}{card('Actions auditées',(data.audit||[]).length,'Événements récents')}{card('Tickets ouverts',(data.tickets||[]).filter(t=>t.status==='open').length,'Demandes support')}</div><section style={panel}><h3>État de sécurité</h3><p style={muted}>Cette vue agrège les signalements, sanctions et actions administratives enregistrées. Elle ne prétend pas détecter les connexions suspectes : les journaux d’authentification ne sont pas collectés ici.</p>{rows((data.sanctions||[]).slice(0,8),s=><><b>{s.sanction_type}</b> · membre {String(s.target_user_id).slice(0,8)} · {s.active?'Active':'Inactive'}<div style={muted}>{s.reason}</div></>)}</section></>
