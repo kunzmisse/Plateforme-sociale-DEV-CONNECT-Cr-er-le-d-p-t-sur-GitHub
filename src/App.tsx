@@ -177,6 +177,7 @@ export default function App() {
   const privateCallOfferRef=useRef<any>(null)
   const privateCallProcessedRef=useRef<Set<string>>(new Set())
   const privateCallIceQueueRef=useRef<RTCIceCandidateInit[]>([])
+  const privateCallPendingIceRef=useRef<Map<string,RTCIceCandidateInit[]>>(new Map())
   const pendingLiveIce = useRef<Map<string,RTCIceCandidateInit[]>>(new Map())
   const localLiveStreamRef = useRef<MediaStream | null>(null)
   const liveChannel = useRef<any>(null)
@@ -1048,6 +1049,7 @@ export default function App() {
     setPrivateCameraOff(false)
     privateCallOfferRef.current=null
     privateCallIceQueueRef.current=[]
+    if(privateCallRef.current?.id)privateCallPendingIceRef.current.delete(privateCallRef.current.id)
     updatePrivateCall(null)
   }
 
@@ -1112,9 +1114,9 @@ export default function App() {
       const pc=createPrivatePeer(current.id,current.conversationId,current.remoteUserId)
       await pc.setRemoteDescription(new RTCSessionDescription(offer.sdp))
       stream.getTracks().forEach(track=>pc.addTrack(track,stream))
-      for(const candidate of privateCallIceQueueRef.current.splice(0)){
-        try{await pc.addIceCandidate(new RTCIceCandidate(candidate))}catch{}
-      }
+      const queued=[...privateCallIceQueueRef.current.splice(0),...(privateCallPendingIceRef.current.get(current.id)||[])]
+      privateCallPendingIceRef.current.delete(current.id)
+      for(const candidate of queued){try{await pc.addIceCandidate(new RTCIceCandidate(candidate))}catch{}}
       const answer=await pc.createAnswer()
       await pc.setLocalDescription(answer)
       await sendPrivateCallSignal({type:'answer',callId:current.id,conversationId:current.conversationId,to:current.remoteUserId,sdp:pc.localDescription?.toJSON()})
@@ -1153,7 +1155,7 @@ export default function App() {
     if(!supabase||!user||activeNav!=='Messages')return
     const ids=conversations.filter(c=>c.request_status==='accepted').map(c=>c.id)
     if(!ids.length)return
-    const {data,error}=await supabase.from('dc_messages').select('id,sender_id,body,conversation_id').in('conversation_id',ids).like('body','[[dc-call:%').order('created_at',{ascending:false}).limit(150)
+    const {data,error}=await supabase.from('dc_messages').select('id,sender_id,body,conversation_id,created_at').in('conversation_id',ids).like('body','[[dc-call:%').gte('created_at',new Date(Date.now()-120000).toISOString()).order('created_at',{ascending:false}).limit(150)
     if(error)return
     for(const row of [...(data??[])].reverse()){
       if(privateCallProcessedRef.current.has(row.id))continue
@@ -1163,6 +1165,7 @@ export default function App() {
       if(!signal||signal.to!==user.id||row.sender_id===user.id)continue
       const current=privateCallRef.current
       if(signal.type==='offer'){
+        if(Date.now()-new Date(row.created_at).getTime()>90000)continue
         if(current){
           try{await sendPrivateCallSignal({type:'busy',callId:signal.callId,conversationId:signal.conversationId,to:row.sender_id})}catch{}
           continue
@@ -1175,15 +1178,20 @@ export default function App() {
       }else if(signal.type==='answer'&&current?.id===signal.callId&&privatePeerRef.current&&!privatePeerRef.current.remoteDescription){
         try{
           await privatePeerRef.current.setRemoteDescription(new RTCSessionDescription(signal.sdp))
-          for(const candidate of privateCallIceQueueRef.current.splice(0)){
-            try{await privatePeerRef.current.addIceCandidate(new RTCIceCandidate(candidate))}catch{}
-          }
+          const queued=[...privateCallIceQueueRef.current.splice(0),...(privateCallPendingIceRef.current.get(current.id)||[])]
+          privateCallPendingIceRef.current.delete(current.id)
+          for(const candidate of queued){try{await privatePeerRef.current.addIceCandidate(new RTCIceCandidate(candidate))}catch{}}
         }catch{notify('Réponse d’appel invalide.');closePrivateCall()}
-      }else if(signal.type==='candidate'&&current?.id===signal.callId){
+      }else if(signal.type==='candidate'){
         const candidate=signal.candidate as RTCIceCandidateInit
-        if(privatePeerRef.current?.remoteDescription){
+        if(current?.id===signal.callId&&privatePeerRef.current?.remoteDescription){
           try{await privatePeerRef.current.addIceCandidate(new RTCIceCandidate(candidate))}catch{}
-        }else privateCallIceQueueRef.current.push(candidate)
+        }else if(current?.id===signal.callId){privateCallIceQueueRef.current.push(candidate)}
+        else{
+          const queued=privateCallPendingIceRef.current.get(signal.callId)||[]
+          queued.push(candidate)
+          privateCallPendingIceRef.current.set(signal.callId,queued)
+        }
       }else if(['hangup','decline','busy'].includes(signal.type)&&current?.id===signal.callId){
         closePrivateCall()
         if(signal.type==='decline')notify('L’appel a été refusé.')
