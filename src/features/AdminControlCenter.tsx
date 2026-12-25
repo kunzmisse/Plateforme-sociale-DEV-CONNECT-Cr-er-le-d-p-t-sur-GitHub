@@ -8,10 +8,10 @@ const tabs: Array<[Tab,string,string]> = [
  ['security','Centre de sécurité','Surveillance DEV CONNECT'],['sanctions','Sanctions','Avertissements et restrictions'],['reports','Signalements','File de modération'],['audit','Journal d’audit','Historique append-only'],['members','Membres','Recherche et gestion'],['roles','Rôles et permissions','Accès de l’équipe'],['verification','Vérifications','Badges officiels'],['support','Support','Tickets et réponses'],['analytics','Analytiques','Indicateurs de la plateforme'],['activity','Activité en temps réel','Événements récents'],['exports','Rapports exportables','CSV'],['features','Fonctionnalités','Feature flags'],['settings','Paramètres généraux','Configuration'],['maintenance','Mode maintenance','Accès temporaire'],['announcements','Annonces','Messages aux membres'],['communities','Communautés','Espaces DEV CONNECT'],['backups','Sauvegardes','Suivi des contrôles'],['tasks','Tâches admin','Travail de l’équipe']
 ]
 const panel: CSSProperties = {background:'var(--card, #fff)',border:'1px solid var(--border, #eee)',borderRadius:16,padding:18,marginBottom:14}
-const field: React.CSSProperties = {width:'100%',padding:'11px 12px',border:'1px solid var(--border, #ddd)',borderRadius:10,background:'var(--input, #fff)',color:'inherit',margin:'5px 0 10px',boxSizing:'border-box'}
-const primary: React.CSSProperties = {border:0,borderRadius:10,padding:'10px 14px',background:'#ef7b32',color:'#fff',fontWeight:700,cursor:'pointer',marginRight:8}
-const soft: React.CSSProperties = {border:'1px solid var(--border, #ddd)',borderRadius:10,padding:'9px 12px',background:'transparent',color:'inherit',cursor:'pointer',marginRight:6}
-const muted: React.CSSProperties = {fontSize:12,opacity:.68}
+const field: CSSProperties = {width:'100%',padding:'11px 12px',border:'1px solid var(--border, #ddd)',borderRadius:10,background:'var(--input, #fff)',color:'inherit',margin:'5px 0 10px',boxSizing:'border-box'}
+const primary: CSSProperties = {border:0,borderRadius:10,padding:'10px 14px',background:'#ef7b32',color:'#fff',fontWeight:700,cursor:'pointer',marginRight:8}
+const soft: CSSProperties = {border:'1px solid var(--border, #ddd)',borderRadius:10,padding:'9px 12px',background:'transparent',color:'inherit',cursor:'pointer',marginRight:6}
+const muted: CSSProperties = {fontSize:12,opacity:.68}
 const statusOptions = ['open','reviewing','resolved','dismissed']
 const permissionOptions = ['panel.access','security.view','sanctions.manage','reports.view','reports.manage','audit.view','members.view','members.manage','roles.view','roles.manage','verification.manage','support.view','support.manage','analytics.view','reports.export','features.manage','settings.view','settings.manage','announcements.manage','communities.view','communities.manage','backups.view','backups.manage','tasks.view','tasks.manage']
 function downloadCsv(name:string, rows:Row[]) {
