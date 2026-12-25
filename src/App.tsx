@@ -94,6 +94,7 @@ export default function App() {
   const peerConnections = useRef<Map<string,RTCPeerConnection>>(new Map())
   const localLiveStreamRef = useRef<MediaStream | null>(null)
   const liveChannel = useRef<any>(null)
+  const conversationStarts = useRef<Set<string>>(new Set())
 
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(''), 3500) }
 
@@ -449,16 +450,41 @@ export default function App() {
   }
 
   async function startConversation(person: Profile) {
-    if (!supabase || !user) return
-    const existing = conversations.find(c => c.other?.id === person.id)
-    if (existing) { setActiveConversation(existing.id); await loadDirectMessages(existing.id); return }
-    const { data: conv, error } = await supabase.from('dc_conversations').insert({ created_by: user.id }).select('id,title,created_at').single()
-    if (error || !conv) { notify(error?.message || 'Conversation impossible.'); return }
-    const { error: memberError } = await supabase.from('dc_conversation_members').insert([{ conversation_id: conv.id, user_id: user.id }, { conversation_id: conv.id, user_id: person.id }])
-    if (memberError) { notify(memberError.message); return }
-    setConversations(current => [{ ...conv, other: person }, ...current])
-    setActiveConversation(conv.id)
-    setDirectMessages([])
+    if (!supabase || !user || person.id === user.id) return
+    if (conversationStarts.current.has(person.id)) return
+    conversationStarts.current.add(person.id)
+    try {
+      const existing = conversations.find(c => c.other?.id === person.id)
+      if (existing) { setActiveConversation(existing.id); await loadDirectMessages(existing.id); return }
+      // Recheck Supabase instead of relying only on the currently loaded UI state.
+      const { data: mine, error: mineError } = await supabase.from('dc_conversation_members').select('conversation_id').eq('user_id', user.id)
+      if (mineError) { notify(mineError.message); return }
+      const ids = (mine ?? []).map(row => row.conversation_id)
+      if (ids.length) {
+        const { data: members, error: membersError } = await supabase.from('dc_conversation_members').select('conversation_id,user_id').in('conversation_id', ids)
+        if (membersError) { notify(membersError.message); return }
+        const matching = (members ?? []).filter(row => row.user_id === user.id || row.user_id === person.id)
+        const grouped = new Map<string, string[]>()
+        matching.forEach(row => grouped.set(row.conversation_id, [...(grouped.get(row.conversation_id) ?? []), row.user_id]))
+        const foundId = [...grouped.entries()].find(([, membersForRoom]) => membersForRoom.length === 2 && membersForRoom.includes(user.id) && membersForRoom.includes(person.id))?.[0]
+        if (foundId) {
+          const { data: found } = await supabase.from('dc_conversations').select('id,title,created_at').eq('id', foundId).single()
+          if (found) {
+            setConversations(current => current.some(c => c.id === found.id) ? current : [{ ...found, other: person }, ...current])
+            setActiveConversation(found.id)
+            await loadDirectMessages(found.id)
+            return
+          }
+        }
+      }
+      const { data: conv, error } = await supabase.from('dc_conversations').insert({ created_by: user.id }).select('id,title,created_at').single()
+      if (error || !conv) { notify(error?.message || 'Conversation impossible.'); return }
+      const { error: memberError } = await supabase.from('dc_conversation_members').insert([{ conversation_id: conv.id, user_id: user.id }, { conversation_id: conv.id, user_id: person.id }])
+      if (memberError) { await supabase.from('dc_conversations').delete().eq('id', conv.id); notify(memberError.message); return }
+      setConversations(current => [{ ...conv, other: person }, ...current])
+      setActiveConversation(conv.id)
+      setDirectMessages([])
+    } finally { conversationStarts.current.delete(person.id) }
   }
 
   async function loadDirectMessages(conversationId: string) {
@@ -809,7 +835,7 @@ export default function App() {
           </article>)}</div>
           <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
           {activeNav === 'Messages' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="welcome-row"><div><div className="eyebrow">MESSAGERIE PRIVÉE</div><h1>Messages <span>directs.</span></h1><p>Tu peux contacter tous les membres, même sans abonnement réciproque.</p></div></div><div style={{display:'grid',gridTemplateColumns:'minmax(190px,0.8fr) minmax(0,1.4fr)',gap:16}}><div><strong>Membres</strong>{peopleDirectory.map(p=><div key={p.id} style={{display:'flex',gap:8,alignItems:'center',padding:'10px 0',borderBottom:'1px solid #eee'}}><div style={{flex:1,fontSize:13}}>{p.display_name}<small style={{display:'block',color:'#92847b'}}>@{p.username||'membre'}</small></div><button className="follow-button" onClick={()=>startConversation(p)}>Écrire</button></div>)}<strong style={{display:'block',marginTop:16}}>Conversations</strong>{conversations.map(c=><button key={c.id} className="nav-item" style={{width:'100%'}} onClick={()=>setActiveConversation(c.id)}>{c.other?.display_name||'Conversation'}</button>)}</div><div style={{border:'1px solid #eee',borderRadius:12,padding:12,minHeight:300,display:'flex',flexDirection:'column'}}><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Choisis un membre'}</strong><div style={{flex:1,maxHeight:360,overflowY:'auto',padding:'12px 0'}}>{directMessages.map(m=><div key={m.id} style={{textAlign:m.sender_id===user.id?'right':'left',margin:'8px 0'}}><span style={{display:'inline-block',background:m.sender_id===user.id?'#fce9dc':'#f2f1ef',padding:'9px 12px',borderRadius:12,maxWidth:'85%',fontSize:13}}>{m.body}</span></div>)}</div>{activeConversation&&<div style={{display:'flex',gap:8}}><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendDirectMessage()}} placeholder="Ton message…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendDirectMessage}>Envoyer</button></div>}</div></div></section>}
-          {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div style={{display:'grid',gap:8,margin:'16px 0'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><p key={p.id} style={{fontSize:13,padding:8,background:'#faf7f4',borderRadius:8}}>{p.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div></div>}</section>}
+          {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div className="live-create-form" style={{display:'grid',gap:12,margin:'20px 0 24px'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><p key={p.id} style={{fontSize:13,padding:8,background:'#faf7f4',borderRadius:8}}>{p.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div></div>}</section>}
           {activeNav === 'Support' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><MessageCircle size={14}/> CENTRE D'AIDE</div><h1>Support <span>DEV CONNECT.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Signale un bug, un problème de compte, un souci de sécurité ou propose une amélioration. N'inclus jamais ton mot de passe ni de données sensibles.</p>
@@ -830,34 +856,34 @@ export default function App() {
             <button className="publish-button" style={{marginTop:14}} disabled={profileBusy} onClick={saveProfile}>{profileBusy?'Enregistrement…':'Enregistrer le profil'}</button>
           </section>}
           {activeNav === 'En direct' && <section className="right-card" style={{padding:20,marginBottom:20}}>
-            <div className="eyebrow">LIVE DEV CONNECT · VIDÉO EN DIRECT</div><h1>En direct <span>ensemble.</span></h1>
+            <div className="eyebrow">LIVE DEV CONNECT · AUDIO EN DIRECT</div><h1>En direct <span>ensemble.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Crée un LIVE audio ou rejoins une discussion en direct. Jusqu’à 5 personnes peuvent parler en même temps.</p>
             <div style={{display:'grid',gap:8,margin:'16px 0'}}>
               <input value={liveTitle} onChange={e=>setLiveTitle(e.target.value)} placeholder="Titre de ton direct" style={fieldStyle}/>
               <input value={liveDescription} onChange={e=>setLiveDescription(e.target.value)} placeholder="Description (facultatif)" style={fieldStyle}/>
-              <button className="publish-button" onClick={startLiveRoom} disabled={!!activeLiveRoom}>Démarrer un LIVE audio</button>
+              <button className="live-primary-button" onClick={startLiveRoom} disabled={!!activeLiveRoom}>＋ Démarrer un LIVE audio</button>
             </div>
             <p style={{fontSize:12,color:'#92847b'}}>Ton navigateur demandera l’autorisation d’utiliser ton micro. Tu pourras couper ou réactiver ton micro pendant le LIVE.</p>
             {liveMediaError && <p role="alert" style={{fontSize:12,color:'#a33',background:'#fff1ed',padding:10,borderRadius:8}}>{liveMediaError}</p>}
-            {liveRooms.map(r=><div key={r.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,margin:'10px 0'}}>
+            {liveRooms.map(r=><div className="live-room-card" key={r.id}>
               <strong>{r.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{r.description}</p>
               <p style={{fontSize:11,color:'#92847b'}}>Hôte : {r.host_id===user.id?'Toi':'Membre'} · LIVE ouvert</p>
-              {activeLiveRoom===r.id ? <span style={{fontSize:12,color:'#25834a'}}>Tu es dans ce LIVE</span> : <button className="follow-button" onClick={()=>void connectLiveRoom(r.id)} disabled={!!activeLiveRoom}>Rejoindre le LIVE audio</button>}
+              {activeLiveRoom===r.id ? <span className="live-joined-label">Tu es dans ce LIVE</span> : <button className="live-join-button" onClick={()=>void connectLiveRoom(r.id)} disabled={!!activeLiveRoom}>Rejoindre le LIVE audio</button>}
               {r.host_id===user.id&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>void endLiveRoom(r.id)}>Terminer le LIVE</button>}
             </div>)}
             {activeLiveRoom&&<div style={{borderTop:'1px solid #eee',paddingTop:14,marginTop:14}}>
               <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
                 <strong>LIVE audio · {liveParticipants.length}/5 participants</strong>
-                <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-                  <button className="follow-button" onClick={toggleLiveMicrophone}>{liveMuted?'Activer le micro':'Couper le micro'}</button>
-                  <button className="follow-button" style={{color:'#a33'}} onClick={()=>void leaveLiveRoom(activeLiveRoom)}>Quitter</button>
+                <div className="live-controls">
+                  <button className="live-control-button" onClick={toggleLiveMicrophone}>{liveMuted?'Activer le micro':'Couper le micro'}</button>
+                  <button className="live-leave-button" onClick={()=>void leaveLiveRoom(activeLiveRoom)}>Quitter le LIVE</button>
                 </div>
               </div>
-              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:10,marginTop:12}}>
-                <div style={{background:'#f7f2ed',borderRadius:12,padding:16,textAlign:'center'}}><Radio size={24}/><div style={{fontSize:12,marginTop:8}}>Toi · {liveMuted?'micro coupé':'micro actif'}</div></div>
-                {Object.entries(remoteLiveStreams).map(([participantId,stream])=><div key={participantId} style={{background:'#f7f2ed',borderRadius:12,padding:16,textAlign:'center'}}>
-                  <audio autoPlay ref={el=>{if(el&&el.srcObject!==stream)el.srcObject=stream}} />
-                  <Radio size={24}/><div style={{fontSize:12,marginTop:8}}>Participant · {participantId.slice(0,6)}</div>
+              <div className="live-participant-grid">
+                <div className="live-participant-card"><div className="live-profile-avatar">{(profile?.display_name||'MO').slice(0,2).toUpperCase()}</div><strong>{profile?.display_name||'Moi'}</strong><span>{liveMuted?'Micro coupé':'Micro actif'}</span></div>
+                {Object.entries(remoteLiveStreams).map(([participantId,stream])=><div className="live-participant-card" key={participantId}>
+                  <audio autoPlay playsInline ref={el=>{if(el&&el.srcObject!==stream){el.srcObject=stream;void el.play().catch(()=>setLiveMediaError('Clique dans la page pour autoriser la lecture audio.'))}}} />
+                  <div className="live-profile-avatar"><Users size={22}/></div><strong>Participant</strong><span>Connecté · {participantId.slice(0,6)}</span>
                 </div>)}
               </div>
               <strong style={{display:'block',marginTop:16}}>Chat du LIVE</strong>
