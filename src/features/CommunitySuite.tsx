@@ -74,7 +74,7 @@ export default function CommunitySuite({userId,onNotice,onNavigate}:{userId:stri
   if(error||!data){onNotice('Membre introuvable. Vérifie son identifiant public.');return null}
   return data.id
  }
- async function act(run:()=>Promise<any>,success:string){
+ async function act(run:()=>any,success:string){
   if(!supabase)return
   setBusy(true)
   try{const r=await run();if(r?.error)throw r.error;onNotice(success);await load();return r}
