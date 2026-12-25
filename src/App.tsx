@@ -115,6 +115,13 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!supabase || !user) { setAnnouncementItems([]); setReadAnnouncementIds([]); return }
+    void refreshAnnouncements()
+    const timer=window.setInterval(()=>{void refreshAnnouncements()},30000)
+    return ()=>window.clearInterval(timer)
+  }, [user?.id])
+
+  useEffect(() => {
     if (!supabase || !user) { setProfile(null); setPosts([]); return }
     let alive = true
     async function load() {
@@ -284,6 +291,14 @@ export default function App() {
     setProfileBusy(false)
     if(error){notify('Enregistrement impossible : '+error.message);return}
     setProfile(data as Profile);notify('Profil mis à jour.')
+  }
+  async function refreshAnnouncements() {
+    if(!supabase||!user)return
+    const [announcements,reads]=await Promise.all([
+      supabase.from('dc_announcements').select('id,title,message,created_at,author_id').order('created_at',{ascending:false}).limit(50),
+      supabase.from('dc_announcement_reads').select('announcement_id').eq('user_id',user.id)
+    ])
+    if(!announcements.error){setAnnouncementItems(announcements.data??[]);setReadAnnouncementIds((reads.data??[]).map(row=>row.announcement_id))}
   }
   async function loadNotifications() {
     if(!supabase||!user)return
