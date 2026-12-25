@@ -169,7 +169,7 @@
 .messages-composer{display:flex;align-items:center;gap:8px;padding:12px 14px;border-top:1px solid #f0e8e1;background:#fff}
 .message-attach-button{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;border:1px solid #eee1d7;border-radius:11px;background:#fffaf6;color:#bd642c}
 .messages-composer .voice-hold-button{min-height:40px;padding:0 11px;font-size:11px}
-.message-composer-input{height:56px;min-height:56px;min-width:0;flex:1;margin:0!important;padding:0 15px;border:1px solid #eee1d7;border-radius:12px;background:#fffdfa;font-size:14px;line-height:1.45}
+.message-composer-input{display:block;height:auto;min-height:72px;max-height:150px;min-width:0;flex:1;margin:0!important;padding:12px 15px;border:1px solid #eee1d7;border-radius:12px;background:#fffdfa;font-size:14px;line-height:1.5;resize:vertical;overflow-y:auto}
 .message-send-button{height:42px;padding:0 16px;flex:0 0 auto}
 .messages-no-selection{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:35px;color:#8e837b}
 .messages-no-selection h2{margin:14px 0 6px;font-size:18px;color:#3b332e}
@@ -194,7 +194,7 @@
  .messages-composer{gap:6px;padding:9px}
  .messages-composer .voice-hold-button{font-size:0;width:42px;padding:0}
  .messages-composer .voice-hold-button:after{content:'🎙';font-size:18px}
- .message-composer-input{height:54px;min-height:54px;font-size:14px;padding:0 12px}
+ .message-composer-input{min-height:68px;max-height:140px;font-size:14px;padding:11px 12px}
  .message-send-button{padding:0 10px;font-size:11px}
  .message-request-banner{align-items:flex-start;flex-direction:column}
  .message-request-banner>div:last-child{width:100%}
