@@ -34,7 +34,7 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
   const [birthdayMonth,setBirthdayMonth]=useState('')
   const [birthdayDay,setBirthdayDay]=useState('')
   const [birthdayVisibility,setBirthdayVisibility]=useState('private')
-  const [birthdayRows,setBirthdayRows]=useState<Array<{user_id:string;birth_date:string;show_year:boolean;person?:Person}>>([])
+  const [birthdayRows,setBirthdayRows]=useState<Array<{user_id:string;birthday_month:number;birthday_day:number;show_year:boolean;person?:Person}>>([])
   const [mini,setMini]=useState<MiniPage|null>(null)
   const [miniTitle,setMiniTitle]=useState('')
   const [miniSlug,setMiniSlug]=useState('')
