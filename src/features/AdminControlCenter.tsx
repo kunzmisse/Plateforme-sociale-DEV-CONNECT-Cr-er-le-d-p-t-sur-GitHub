@@ -138,7 +138,8 @@ export default function AdminControlCenter({userId,permissions,superAdmin,onNoti
  }
  async function assign(){
   if(!superAdmin){onNotice('Seul un administrateur peut nommer un membre dans l’équipe.');return}
-  const id=members.find(m=>m.id===assignUser)?.id||await resolveMember(assignUser);if(!id){onNotice('Membre introuvable. Vérifie son pseudo exact.');return}
+  const defaults=await supabase!.from('dc_admin_role_definitions').upsert(defaultModerationRoles.map(r=>({...r,is_system:true})),{onConflict:'role_key',ignoreDuplicates:true});if(defaults.error){onNotice('Impossible de préparer les rôles : '+defaults.error.message);return}
+  const id=members.find(m=>m.id===assignUser)?.id||await resolveMember(assignUser);if(!id){onNotice('Membre introuvable. Sélectionne un membre dans la liste.');return}
   if(id===userId){onNotice('Tu ne peux pas t’attribuer un rôle d’équipe depuis cet écran.');return}
   await act(()=>supabase!.from('dc_admin_role_assignments').upsert({user_id:id,role_key:assignRole,assigned_by:userId},{onConflict:'user_id'}),'Rôle attribué.')
   setAssignUser('')
