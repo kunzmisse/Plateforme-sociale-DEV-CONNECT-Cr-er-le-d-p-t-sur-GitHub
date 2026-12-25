@@ -556,7 +556,7 @@ export default function App() {
     }
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') {
-        setLiveMediaError('La connexion vidéo avec un participant a échoué. Son réseau peut nécessiter un serveur relais.')
+        setLiveMediaError('La connexion audio avec un participant a échoué. Son réseau peut nécessiter un serveur relais.')
       }
     }
     peerConnections.current.set(remoteId, pc)
@@ -578,7 +578,7 @@ export default function App() {
         await pc.addIceCandidate(new RTCIceCandidate(signal.payload))
       }
     } catch (error) {
-      setLiveMediaError('Connexion vidéo impossible : ' + (error instanceof Error ? error.message : 'erreur inconnue'))
+      setLiveMediaError('Connexion audio impossible : ' + (error instanceof Error ? error.message : 'erreur inconnue'))
     }
   }
 
@@ -591,12 +591,12 @@ export default function App() {
     setLiveMediaError('')
     let stream: MediaStream
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('La caméra nécessite un navigateur compatible et une connexion HTTPS.')
-      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Le micro nécessite un navigateur compatible et une connexion HTTPS.')
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Autorisation caméra/micro refusée.'
+      const message = error instanceof Error ? error.message : 'Autorisation du micro refusée.'
       setLiveMediaError(message)
-      notify('Caméra/micro indisponibles : ' + message)
+      notify('Micro indisponible : ' + message)
       return false
     }
 
@@ -646,7 +646,7 @@ export default function App() {
         await pc.setLocalDescription(offer)
         await sendLiveSignal(roomId, participant.user_id, 'offer', offer)
       } catch (error) {
-        setLiveMediaError('Impossible de démarrer la connexion vidéo : ' + (error instanceof Error ? error.message : 'erreur inconnue'))
+        setLiveMediaError('Impossible de démarrer la connexion audio : ' + (error instanceof Error ? error.message : 'erreur inconnue'))
       }
     }
     await loadLiveRooms()
@@ -684,7 +684,7 @@ export default function App() {
       return
     }
     setLiveTitle(''); setLiveDescription('')
-    notify('LIVE vidéo lancé. Tu peux accueillir jusqu’à 4 autres personnes.')
+    notify('LIVE audio lancé. Tu peux accueillir jusqu’à 4 autres personnes.')
   }
 
   async function loadLiveMessages(roomId: string) {
@@ -831,37 +831,33 @@ export default function App() {
           </section>}
           {activeNav === 'En direct' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow">LIVE DEV CONNECT · VIDÉO EN DIRECT</div><h1>En direct <span>ensemble.</span></h1>
-            <p style={{fontSize:13,color:'#92847b'}}>Crée un LIVE vidéo ou rejoins un direct. Jusqu’à 5 personnes peuvent apparaître à l’écran en même temps.</p>
+            <p style={{fontSize:13,color:'#92847b'}}>Crée un LIVE audio ou rejoins une discussion en direct. Jusqu’à 5 personnes peuvent parler en même temps.</p>
             <div style={{display:'grid',gap:8,margin:'16px 0'}}>
               <input value={liveTitle} onChange={e=>setLiveTitle(e.target.value)} placeholder="Titre de ton direct" style={fieldStyle}/>
               <input value={liveDescription} onChange={e=>setLiveDescription(e.target.value)} placeholder="Description (facultatif)" style={fieldStyle}/>
-              <button className="publish-button" onClick={startLiveRoom} disabled={!!activeLiveRoom}>Démarrer un LIVE vidéo</button>
+              <button className="publish-button" onClick={startLiveRoom} disabled={!!activeLiveRoom}>Démarrer un LIVE audio</button>
             </div>
-            <p style={{fontSize:12,color:'#92847b'}}>Ton navigateur demandera l’autorisation d’utiliser la caméra et le micro. Ne les active que si tu souhaites apparaître en direct.</p>
+            <p style={{fontSize:12,color:'#92847b'}}>Ton navigateur demandera l’autorisation d’utiliser ton micro. Tu pourras couper ou réactiver ton micro pendant le LIVE.</p>
             {liveMediaError && <p role="alert" style={{fontSize:12,color:'#a33',background:'#fff1ed',padding:10,borderRadius:8}}>{liveMediaError}</p>}
             {liveRooms.map(r=><div key={r.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,margin:'10px 0'}}>
               <strong>{r.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{r.description}</p>
               <p style={{fontSize:11,color:'#92847b'}}>Hôte : {r.host_id===user.id?'Toi':'Membre'} · LIVE ouvert</p>
-              {activeLiveRoom===r.id ? <span style={{fontSize:12,color:'#25834a'}}>Tu es dans ce LIVE</span> : <button className="follow-button" onClick={()=>void connectLiveRoom(r.id)} disabled={!!activeLiveRoom}>Rejoindre en vidéo</button>}
+              {activeLiveRoom===r.id ? <span style={{fontSize:12,color:'#25834a'}}>Tu es dans ce LIVE</span> : <button className="follow-button" onClick={()=>void connectLiveRoom(r.id)} disabled={!!activeLiveRoom}>Rejoindre le LIVE audio</button>}
               {r.host_id===user.id&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>void endLiveRoom(r.id)}>Terminer le LIVE</button>}
             </div>)}
             {activeLiveRoom&&<div style={{borderTop:'1px solid #eee',paddingTop:14,marginTop:14}}>
               <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
-                <strong>Vidéo en direct · {liveParticipants.length}/5 participants</strong>
+                <strong>LIVE audio · {liveParticipants.length}/5 participants</strong>
                 <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
                   <button className="follow-button" onClick={toggleLiveMicrophone}>{liveMuted?'Activer le micro':'Couper le micro'}</button>
-                  <button className="follow-button" onClick={toggleLiveCamera}>{liveCameraOn?'Couper la caméra':'Activer la caméra'}</button>
                   <button className="follow-button" style={{color:'#a33'}} onClick={()=>void leaveLiveRoom(activeLiveRoom)}>Quitter</button>
                 </div>
               </div>
               <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:10,marginTop:12}}>
-                {localLiveStream&&<div style={{background:'#211b19',borderRadius:12,overflow:'hidden',minHeight:130}}>
-                  <video autoPlay muted playsInline ref={el=>{if(el&&el.srcObject!==localLiveStream)el.srcObject=localLiveStream}} style={{width:'100%',aspectRatio:'4/3',objectFit:'cover'}}/>
-                  <div style={{color:'white',fontSize:11,padding:'6px 9px'}}>Toi {liveMuted?'· micro coupé':''} {liveCameraOn?'':'· caméra coupée'}</div>
-                </div>}
-                {Object.entries(remoteLiveStreams).map(([participantId,stream])=><div key={participantId} style={{background:'#211b19',borderRadius:12,overflow:'hidden',minHeight:130}}>
-                  <video autoPlay playsInline ref={el=>{if(el&&el.srcObject!==stream)el.srcObject=stream}} style={{width:'100%',aspectRatio:'4/3',objectFit:'cover'}}/>
-                  <div style={{color:'white',fontSize:11,padding:'6px 9px'}}>Participant · {participantId.slice(0,6)}</div>
+                <div style={{background:'#f7f2ed',borderRadius:12,padding:16,textAlign:'center'}}><Radio size={24}/><div style={{fontSize:12,marginTop:8}}>Toi · {liveMuted?'micro coupé':'micro actif'}</div></div>
+                {Object.entries(remoteLiveStreams).map(([participantId,stream])=><div key={participantId} style={{background:'#f7f2ed',borderRadius:12,padding:16,textAlign:'center'}}>
+                  <audio autoPlay ref={el=>{if(el&&el.srcObject!==stream)el.srcObject=stream}} />
+                  <Radio size={24}/><div style={{fontSize:12,marginTop:8}}>Participant · {participantId.slice(0,6)}</div>
                 </div>)}
               </div>
               <strong style={{display:'block',marginTop:16}}>Chat du LIVE</strong>
