@@ -8,7 +8,7 @@ const input:React.CSSProperties={width:'100%',padding:'11px 12px',border:'1px so
 const primary:React.CSSProperties={border:0,borderRadius:9,padding:'10px 14px',background:'#f47b2b',color:'#fff',fontWeight:700,cursor:'pointer',marginTop:9}
 const soft:React.CSSProperties={border:'1px solid #e8ddd4',borderRadius:9,padding:'8px 11px',background:'#fff',cursor:'pointer',fontSize:12}
 const muted:React.CSSProperties={color:'#887d75',fontSize:12}
-const safeChallengeTemplates=['Créer une petite idée créative','Découvrir un sujet qui t’intéresse','Apprendre une notion nouvelle','Écrire un message d’encouragement','Organiser un petit espace de travail','Faire une pause calme loin des écrans']
+const safeChallengeTemplates=["Créer une petite idée créative","Découvrir un sujet qui t’intéresse","Apprendre une notion nouvelle","Écrire un message d’encouragement","Organiser un petit espace de travail","Faire une pause calme loin des écrans"]
 const tabs:Array<[Tab,string]>=[['questions','Boîte à questions'],['challenges','Défis quotidiens'],['memories','Mur de souvenirs'],['lists','Listes collaboratives'],['guestbook','Livre d’or'],['scheduled','Publications programmées'],['trends','Tendances'],['tournaments','Tournois'],['status','Statut'],['notes','Notes partagées'],['portfolio','Portfolio'],['polls','Sondages & reposts']]
 export default function CommunitySuite({userId,onNotice,onNavigate}:{userId:string;onNotice:(s:string)=>void;onNavigate:(s:string)=>void}){
  const [tab,setTab]=useState<Tab>('questions')
