@@ -20,6 +20,7 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
   const [posts,setPosts]=useState<Post[]>([])
   const [gallery,setGallery]=useState<Gallery[]>([])
   const [likedPosts,setLikedPosts]=useState<Post[]>([])
+  const [savedPosts,setSavedPosts]=useState<Post[]>([])
   const [tab,setTab]=useState<(typeof tabs)[number]['id']>('posts')
   const [counts,setCounts]=useState({posts:0,followers:0,following:0,likes:0})
   const [isFollowing,setIsFollowing]=useState(false)
@@ -78,10 +79,10 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
   const displayed=useMemo(()=>{
     if(tab==='reels')return posts.filter(p=>p.media_type==='video')
     if(tab==='liked')return likedPosts
-    if(tab==='saved')return posts.filter(p=>p.saved)
+    if(tab==='saved')return savedPosts
     if(tab==='gallery')return []
     return posts
-  },[posts,likedPosts,tab])
+  },[posts,likedPosts,savedPosts,tab])
 
   async function toggleFollow(){
     if(!supabase||isOwn)return
@@ -110,7 +111,27 @@ export default function ProfileDashboard({userId,profileId,ownProfile,verified,o
     setLikedPosts(built)
   }
 
-  useEffect(()=>{if(tab==='liked'&&!isOwn){onNotice('Les J’aime des autres membres ne sont pas affichés.');setTab('posts')}else if(tab==='liked')void loadLiked()},[tab])
+  async function loadSaved(){
+    if(!supabase||!isOwn)return
+    const {data,error}=await supabase.from('dc_saved_posts').select('post_id').eq('user_id',userId).order('created_at',{ascending:false}).limit(100)
+    if(error){onNotice('Impossible de charger les enregistrements : '+error.message);return}
+    const ids=(data??[]).map(x=>x.post_id)
+    if(!ids.length){setSavedPosts([]);return}
+    const [{data:rows},{data:likes},{data:comments}]=await Promise.all([
+      supabase.from('dc_posts').select('id,user_id,caption,media_type,media_path,created_at').in('id',ids),
+      supabase.from('dc_likes').select('post_id').in('post_id',ids),
+      supabase.from('dc_comments').select('post_id').in('post_id',ids)
+    ])
+    const ordered=(rows??[]).sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id))
+    const built=await Promise.all(ordered.map(async row=>{
+      let mediaUrl:string|undefined
+      if(row.media_path){const {data}=await supabase!.storage.from(row.media_type==='video'?'dev-connect-videos':'dev-connect-photos').createSignedUrl(row.media_path,3600);mediaUrl=data?.signedUrl}
+      return {...row,mediaUrl,likes:(likes??[]).filter(x=>x.post_id===row.id).length,comments:(comments??[]).filter(x=>x.post_id===row.id).length,saved:true} as Post
+    }))
+    setSavedPosts(built)
+  }
+
+  useEffect(()=>{if(tab==='liked'&&!isOwn){onNotice('Les J’aime des autres membres ne sont pas affichés.');setTab('posts')}else if(tab==='liked')void loadLiked();else if(tab==='saved')void loadSaved()},[tab])
 
   return <section className="right-card dc-profile-dashboard">
     <div className="dc-profile-toolbar"><button className="follow-button" onClick={()=>onNavigate('Accueil')}><ArrowLeft size={16}/> Retour</button><span>PROFIL DEV CONNECT</span>{isOwn&&<button className="follow-button" onClick={onEdit}><Settings2 size={15}/> Modifier</button>}</div>
