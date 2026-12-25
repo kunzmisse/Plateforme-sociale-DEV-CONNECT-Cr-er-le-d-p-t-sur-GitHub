@@ -15,6 +15,7 @@ import MemberFeatures from './features/MemberFeatures'
 import CommunitySuite from './features/CommunitySuite'
 import AdminControlCenter from './features/AdminControlCenter'
 import PublicLanding from './features/PublicLanding'
+import { translateDocument } from './lib/i18n'
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -179,6 +180,16 @@ export default function App() {
     if(user){const saved=user.user_metadata?.language;if(saved==='fr'||saved==='en'||saved==='ar'){languageHydrating.current=true;setLanguage(saved)}}
     setLanguageReady(true)
   },[user?.id])
+
+  useEffect(()=>{
+    if(!languageReady)return
+    translateDocument(language)
+    const root=document.querySelector('#root')
+    if(!root)return
+    const observer=new MutationObserver(()=>translateDocument(language))
+    observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['placeholder','title','aria-label','data-tooltip']})
+    return()=>observer.disconnect()
+  },[language,languageReady])
 
   useEffect(()=>{
     if(!languageReady)return
