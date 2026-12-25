@@ -496,7 +496,7 @@
 section.right-card > h1,
 section.right-card > h2 { line-height: 1.2; margin-top: 10px; margin-bottom: 10px; }
 section.right-card > p { line-height: 1.65; }
-.right-card label {
+.right-card label:has(> input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), > textarea, > select) {
   display: grid !important;
   gap: 8px;
   line-height: 1.5;
@@ -513,7 +513,6 @@ textarea { line-height: 1.55; }
 button { line-height: 1.35; }
 button, a { overflow-wrap: anywhere; }
 .right-card button, .post-card button { max-width: 100%; }
-.right-card > * + * { }
 .right-card .section-heading { gap: 12px; margin-bottom: 12px; }
 .right-card .section-heading > div { min-width: 0; }
 .right-card .section-heading strong { line-height: 1.35; }
