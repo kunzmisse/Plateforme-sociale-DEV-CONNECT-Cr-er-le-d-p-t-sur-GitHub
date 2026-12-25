@@ -52,7 +52,7 @@ export default function AdminControlCenter({userId,permissions,superAdmin,onNoti
  const can=(p:string)=>superAdmin||permissions.includes(p)
  const refresh=useCallback(async()=>{
   if(!supabase)return
-  const jobs:Record<string,Promise<any>>={}
+  const jobs:Record<string,any>={}
   if(can('members.view'))jobs.members=supabase.from('dc_profiles').select('id,username,display_name,created_at').order('created_at',{ascending:false}).limit(500)
   if(can('reports.view'))jobs.reports=supabase.from('dc_account_reports').select('*').order('created_at',{ascending:false}).limit(300)
   if(can('audit.view'))jobs.audit=supabase.from('dc_admin_audit_log').select('*').order('created_at',{ascending:false}).limit(300)
