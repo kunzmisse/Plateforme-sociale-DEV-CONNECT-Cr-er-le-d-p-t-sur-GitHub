@@ -51,6 +51,9 @@ export default function App() {
   const [adminProfiles, setAdminProfiles] = useState<Array<{id:string;username:string|null;display_name:string;created_at:string}>>([])
   const [adminPosts, setAdminPosts] = useState<Array<{id:string;user_id:string;caption:string;media_type:string;media_path:string|null;created_at:string}>>([])
   const [adminLoading, setAdminLoading] = useState(false)
+  const [adminSearch, setAdminSearch] = useState('')
+  const [adminStats, setAdminStats] = useState({ messages: 0, communities: 0, liveRooms: 0 })
+  const [adminLiveRooms, setAdminLiveRooms] = useState<Array<{id:string;title:string;host_id:string;created_at:string;status:string}>>([])
   const isAdmin = user?.app_metadata?.role === 'admin'
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -139,19 +142,33 @@ export default function App() {
     let alive = true
     async function loadAdmin() {
       setAdminLoading(true)
-      const [membersResult, postsResult] = await Promise.all([
+      const [membersResult, postsResult, messagesResult, communitiesResult, liveResult, liveRowsResult] = await Promise.all([
         supabase!.from('dc_profiles').select('id,username,display_name,created_at').order('created_at', { ascending: false }).limit(200),
-        supabase!.from('dc_posts').select('id,user_id,caption,media_type,media_path,created_at').order('created_at', { ascending: false }).limit(200)
+        supabase!.from('dc_posts').select('id,user_id,caption,media_type,media_path,created_at').order('created_at', { ascending: false }).limit(200),
+        supabase!.from('dc_messages').select('*', { count: 'exact', head: true }),
+        supabase!.from('dc_communities').select('*', { count: 'exact', head: true }),
+        supabase!.from('dc_live_rooms').select('*', { count: 'exact', head: true }),
+        supabase!.from('dc_live_rooms').select('id,title,host_id,created_at,status').eq('status','live').order('created_at',{ascending:false}).limit(50)
       ])
       if (!alive) return
       if (membersResult.error || postsResult.error) notify('Chargement admin impossible : ' + (membersResult.error?.message || postsResult.error?.message))
       setAdminProfiles(membersResult.data ?? [])
       setAdminPosts(postsResult.data ?? [])
+      setAdminStats({ messages: messagesResult.count ?? 0, communities: communitiesResult.count ?? 0, liveRooms: liveResult.count ?? 0 })
+      setAdminLiveRooms(liveRowsResult.data ?? [])
       setAdminLoading(false)
     }
     void loadAdmin()
     return () => { alive = false }
   }, [user, isAdmin, activeNav])
+
+  async function endAdminLive(roomId: string) {
+    if (!supabase || !isAdmin || !window.confirm('Terminer ce direct ?')) return
+    const { error } = await supabase.from('dc_live_rooms').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('id', roomId)
+    if (error) { notify('Impossible de terminer le direct : ' + error.message); return }
+    setAdminLiveRooms(items => items.filter(room => room.id !== roomId))
+    notify('Direct terminé par la modération.')
+  }
 
   async function removeAdminPost(post: {id:string;media_type:string;media_path:string|null}) {
     if (!supabase || !isAdmin || !window.confirm('Supprimer définitivement cette publication et ses commentaires ?')) return
@@ -492,6 +509,8 @@ export default function App() {
 
   const filteredPosts = posts.filter(post => `${post.profile?.display_name ?? ''} ${post.caption}`.toLowerCase().includes(query.toLowerCase()))
   const visiblePosts=(activeNav==='Enregistrés'?filteredPosts.filter(p=>p.saved):activeNav==='Vidéos'?filteredPosts.filter(p=>p.media_type==='video'):feedMode==='following'?filteredPosts.filter(p=>following.includes(p.user_id)||p.user_id===user?.id):filteredPosts).sort((a,b)=>feedMode==='popular'?b.likes-a.likes:new Date(b.created_at).getTime()-new Date(a.created_at).getTime())
+  const adminFilteredProfiles = adminProfiles.filter(m => `${m.display_name} ${m.username ?? ''}`.toLowerCase().includes(adminSearch.toLowerCase()))
+  const adminFilteredPosts = adminPosts.filter(p => `${p.caption} ${p.user_id}`.toLowerCase().includes(adminSearch.toLowerCase()))
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Communautés', icon: Users },
@@ -522,11 +541,13 @@ export default function App() {
         </aside>
         <main className="feed-column">
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
-            <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion des membres et modération des publications.</p></div></div>
-            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:12}}><div className="right-card" style={{padding:18}}><span className="side-label">MEMBRES</span><h2 style={{fontSize:30,margin:"8px 0"}}>{adminProfiles.length}</h2><span style={{fontSize:12,color:"#92847b"}}>Profils chargés (max. 200)</span></div><div className="right-card" style={{padding:18}}><span className="side-label">PUBLICATIONS</span><h2 style={{fontSize:30,margin:"8px 0"}}>{adminPosts.length}</h2><span style={{fontSize:12,color:"#92847b"}}>Publications chargées (max. 200)</span></div></div>
-            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Membres</strong><span>Comptes DEV CONNECT inscrits</span></div></div>{adminLoading ? <p>Chargement…</p> : adminProfiles.length===0 ? <p style={{fontSize:13}}>Aucun profil pour le moment.</p> : adminProfiles.map(member=><div key={member.id} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><Avatar initials={(member.display_name||"DC").slice(0,2).toUpperCase()} tone="mint" small/><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{member.display_name||"Membre"}</strong><div style={{fontSize:11,color:"#92847b"}}>{member.username?"@"+member.username:"Sans identifiant"} · Inscrit le {new Date(member.created_at).toLocaleDateString("fr-FR")}</div></div><span style={{fontSize:10,color:"#92847b"}}>Membre</span></div>)}</section>
-            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des publications</strong><span>Suppression des publications et de leurs médias associés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminPosts.length===0 ? <p style={{fontSize:13}}>Aucune publication à modérer.</p> : adminPosts.map(post=><div key={post.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{post.caption||"Publication avec média"}</strong><div style={{fontSize:11,color:"#92847b"}}>Auteur : {post.user_id.slice(0,8)} · {new Date(post.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>removeAdminPost(post)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Supprimer</button></div>)}</section>
-            <p style={{fontSize:11,color:"#92847b"}}>Les actions sont protégées par les règles d’accès Supabase. Les adresses e-mail et mots de passe ne sont pas exposés ici.</p>
+            <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
+            <input value={adminSearch} onChange={e=>setAdminSearch(e.target.value)} placeholder="Rechercher un membre, une publication ou un identifiant…" style={fieldStyle}/>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12}}>{[{label:"MEMBRES",value:adminProfiles.length,sub:"Profils chargés"},{label:"PUBLICATIONS",value:adminPosts.length,sub:"Publications chargées"},{label:"MESSAGES",value:adminStats.messages,sub:"Messages privés enregistrés"},{label:"COMMUNAUTÉS",value:adminStats.communities,sub:"Groupes créés"},{label:"SALONS LIVE",value:adminStats.liveRooms,sub:"Salons au total"}].map(item=><div className="right-card" style={{padding:16}} key={item.label}><span className="side-label">{item.label}</span><h2 style={{fontSize:27,margin:"8px 0"}}>{item.value}</h2><span style={{fontSize:11,color:"#92847b"}}>{item.sub}</span></div>)}</div>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Membres</strong><span>{adminFilteredProfiles.length} résultat(s) sur les profils chargés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredProfiles.length===0 ? <p style={{fontSize:13}}>Aucun membre correspondant.</p> : adminFilteredProfiles.map(member=><div key={member.id} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><Avatar initials={(member.display_name||"DC").slice(0,2).toUpperCase()} tone="mint" small/><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{member.display_name||"Membre"}</strong><div style={{fontSize:11,color:"#92847b"}}>{member.username?"@"+member.username:"Sans identifiant"} · Inscrit le {new Date(member.created_at).toLocaleDateString("fr-FR")}</div></div><span style={{fontSize:10,color:"#92847b"}}>Membre</span></div>)}</section>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des publications</strong><span>Suppression des publications et de leurs médias associés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredPosts.length===0 ? <p style={{fontSize:13}}>Aucune publication correspondante.</p> : adminFilteredPosts.map(post=><div key={post.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{post.caption||"Publication avec média"}</strong><div style={{fontSize:11,color:"#92847b"}}>Auteur : {post.user_id.slice(0,8)} · {new Date(post.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>removeAdminPost(post)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Supprimer</button></div>)}</section>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des directs</strong><span>Arrêter un salon si nécessaire</span></div></div>{adminLiveRooms.length===0?<p style={{fontSize:13}}>Aucun direct en cours.</p>:adminLiveRooms.map(room=><div key={room.id} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{room.title}</strong><div style={{fontSize:11,color:"#92847b"}}>Hôte : {room.host_id.slice(0,8)} · {new Date(room.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>endAdminLive(room.id)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Terminer</button></div>)}</section>
+            <p style={{fontSize:11,color:"#92847b"}}>Les actions sont protégées par les règles d’accès Supabase. Les adresses e-mail, mots de passe et contenus privés des messages ne sont pas exposés dans ce panneau.</p>
           </section>}
 
           {(activeNav === 'Accueil' || activeNav === 'Explorer' || activeNav === 'Enregistrés' || activeNav === 'Vidéos') && <><div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{activeNav === 'Enregistrés' ? <>Mes <span>favoris.</span></> : activeNav === 'Vidéos' ? <>Les <span>vidéos.</span></> : <>Le fil des <span>idées.</span></>}</h1><p>{activeNav === 'Enregistrés' ? 'Les publications que tu as sauvegardées.' : activeNav === 'Vidéos' ? 'Les vidéos publiées par les membres.' : 'Les publications enregistrées dans DEV CONNECT.'}</p></div><button className="filter-button" onClick={()=>setFeedMode(m=>m==='recent'?'following':m==='following'?'popular':'recent')}><Globe2 size={16}/> {feedMode==='recent'?'Pour vous':feedMode==='following'?'Abonnements':'Populaires'} <span>⌄</span></button></div>
