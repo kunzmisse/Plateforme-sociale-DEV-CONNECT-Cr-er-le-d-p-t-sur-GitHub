@@ -136,6 +136,11 @@ export default function App() {
   const [conversations, setConversations] = useState<Array<{id:string;title:string|null;created_at:string;request_status:'pending'|'accepted'|'rejected';requested_by:string|null;other?:Profile}>>([])
   const [activeConversation, setActiveConversation] = useState<string | null>(null)
   const [directMessages, setDirectMessages] = useState<Array<{id:string;sender_id:string;body:string;created_at:string;reply_to_message_id?:string|null;mediaUrl?:string;mediaKind?:string}>>([])
+  const [privateCall,setPrivateCall]=useState<{id:string;conversationId:string;remoteUserId:string;remoteName:string;kind:'audio'|'video';status:'calling'|'ringing'|'connecting'|'active';incoming:boolean}|null>(null)
+  const [privateRemoteStream,setPrivateRemoteStream]=useState<MediaStream|null>(null)
+  const [privateLocalStream,setPrivateLocalStream]=useState<MediaStream|null>(null)
+  const [privateMicMuted,setPrivateMicMuted]=useState(false)
+  const [privateCameraOff,setPrivateCameraOff]=useState(false)
   const [messageDraft, setMessageDraft] = useState('')
   const [replyingTo,setReplyingTo]=useState<{id:string;body:string}|null>(null)
   const [messageReactions,setMessageReactions]=useState<Record<string,Array<{user_id:string;reaction:string}>>>({})
@@ -166,6 +171,13 @@ export default function App() {
   const [liveCameraOn, setLiveCameraOn] = useState(true)
   const peerConnections = useRef<Map<string,RTCPeerConnection>>(new Map())
   const liveIceServersRef = useRef<RTCIceServer[]>([{ urls: 'stun:stun.turnix.io:3478' }])
+  const privatePeerRef=useRef<RTCPeerConnection|null>(null)
+  const privateLocalStreamRef=useRef<MediaStream|null>(null)
+  const privateCallRef=useRef<typeof privateCall>(null)
+  const privateCallOfferRef=useRef<any>(null)
+  const privateCallProcessedRef=useRef<Set<string>>(new Set())
+  const privateCallIceQueueRef=useRef<RTCIceCandidateInit[]>([])
+  const privateCallPendingIceRef=useRef<Map<string,RTCIceCandidateInit[]>>(new Map())
   const pendingLiveIce = useRef<Map<string,RTCIceCandidateInit[]>>(new Map())
   const localLiveStreamRef = useRef<MediaStream | null>(null)
   const liveChannel = useRef<any>(null)
@@ -973,7 +985,7 @@ export default function App() {
     if (!supabase || !user) return
     const { data, error } = await supabase.from('dc_messages').select('id,sender_id,body,created_at,reply_to_message_id').eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(200)
     if(error){notify(error.message);return}
-    const rawRows=data??[]
+    const rawRows=(data??[]).filter(m=>!m.body?.startsWith('[[dc-call:'))
     const {data:preferences}=await supabase.from('dc_conversation_settings').select('*').eq('conversation_id',conversationId).eq('user_id',user.id).maybeSingle()
     const settings={read_receipts:preferences?.read_receipts??true,muted:preferences?.muted??false,media_preview:preferences?.media_preview??true,theme:(preferences?.theme??'clair') as 'clair'|'sombre'|'orange',font_size:(preferences?.font_size??'normal') as 'petit'|'normal'|'grand',archived:preferences?.archived??false,pinned:preferences?.pinned??false}
     setChatSettings(settings)
@@ -1009,6 +1021,184 @@ export default function App() {
     if(error){setChatSettings(chatSettings);notify('Paramètre non enregistré : '+error.message);return}
     if(patch.archived!==undefined){await loadConversations();if(patch.archived)setActiveConversation(null)}
     else if(patch.pinned!==undefined)await loadConversations()
+  }
+
+  function updatePrivateCall(next: typeof privateCall) {
+    privateCallRef.current=next
+    setPrivateCall(next)
+  }
+
+  async function sendPrivateCallSignal(payload: Record<string,unknown>) {
+    if(!supabase||!user)throw new Error('Connexion requise pour appeler.')
+    const {error}=await supabase.from('dc_messages').insert({
+      conversation_id:String(payload.conversationId||privateCallRef.current?.conversationId||''),
+      sender_id:user.id,
+      body:'[[dc-call:'+JSON.stringify(payload)+']]'
+    })
+    if(error)throw new Error('Signalisation de l’appel impossible : '+error.message)
+  }
+
+  function closePrivateCall() {
+    privatePeerRef.current?.close()
+    privatePeerRef.current=null
+    privateLocalStreamRef.current?.getTracks().forEach(track=>track.stop())
+    privateLocalStreamRef.current=null
+    setPrivateLocalStream(null)
+    setPrivateRemoteStream(null)
+    setPrivateMicMuted(false)
+    setPrivateCameraOff(false)
+    privateCallOfferRef.current=null
+    privateCallIceQueueRef.current=[]
+    if(privateCallRef.current?.id)privateCallPendingIceRef.current.delete(privateCallRef.current.id)
+    updatePrivateCall(null)
+  }
+
+  function createPrivatePeer(callId:string,conversationId:string,remoteUserId:string) {
+    const pc=new RTCPeerConnection({iceServers:liveIceServersRef.current,iceTransportPolicy:'all'})
+    privatePeerRef.current=pc
+    pc.onicecandidate=event=>{
+      if(!event.candidate)return
+      void sendPrivateCallSignal({type:'candidate',callId,conversationId,to:remoteUserId,candidate:event.candidate.toJSON()}).catch(error=>notify(error instanceof Error?error.message:'Erreur réseau pendant l’appel.'))
+    }
+    pc.ontrack=event=>{
+      const stream=event.streams?.[0]||new MediaStream([event.track])
+      setPrivateRemoteStream(stream)
+    }
+    pc.onconnectionstatechange=()=>{
+      if(pc.connectionState==='connected'){
+        const current=privateCallRef.current
+        if(current?.id===callId)updatePrivateCall({...current,status:'active'})
+      }else if(pc.connectionState==='failed'){
+        notify('La connexion de l’appel a échoué. Vérifie le réseau des deux participants.')
+        closePrivateCall()
+      }
+    }
+    return pc
+  }
+
+  async function startPrivateCall(kind:'audio'|'video') {
+    if(!supabase||!user||!activeConversation)return
+    const conversation=conversations.find(c=>c.id===activeConversation)
+    if(conversation?.request_status!=='accepted'){notify('Accepte d’abord la demande de conversation pour appeler.');return}
+    if(privateCallRef.current){notify('Un appel est déjà en cours.');return}
+    const remoteUserId=conversation.other?.id
+    if(!remoteUserId){notify('Impossible d’identifier le membre à appeler.');return}
+    const callId=crypto.randomUUID()
+    try{
+      await loadLiveIceServers()
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:kind==='video'})
+      privateLocalStreamRef.current=stream
+      setPrivateLocalStream(stream)
+      const pc=createPrivatePeer(callId,activeConversation,remoteUserId)
+      stream.getTracks().forEach(track=>pc.addTrack(track,stream))
+      const offer=await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      updatePrivateCall({id:callId,conversationId:activeConversation,remoteUserId,remoteName:conversation.other?.display_name||'Membre',kind,status:'calling',incoming:false})
+      await sendPrivateCallSignal({type:'offer',callId,conversationId:activeConversation,to:remoteUserId,kind,sdp:pc.localDescription?.toJSON()})
+    }catch(error){
+      closePrivateCall()
+      notify(error instanceof Error?error.message:'Impossible de démarrer l’appel. Vérifie les autorisations du micro et de la caméra.')
+    }
+  }
+
+  async function acceptPrivateCall() {
+    const offer=privateCallOfferRef.current
+    const current=privateCallRef.current
+    if(!offer||!current||!user)return
+    try{
+      updatePrivateCall({...current,status:'connecting'})
+      await loadLiveIceServers()
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:current.kind==='video'})
+      privateLocalStreamRef.current=stream
+      setPrivateLocalStream(stream)
+      const pc=createPrivatePeer(current.id,current.conversationId,current.remoteUserId)
+      await pc.setRemoteDescription(new RTCSessionDescription(offer.sdp))
+      stream.getTracks().forEach(track=>pc.addTrack(track,stream))
+      const queued=[...privateCallIceQueueRef.current.splice(0),...(privateCallPendingIceRef.current.get(current.id)||[])]
+      privateCallPendingIceRef.current.delete(current.id)
+      for(const candidate of queued){try{await pc.addIceCandidate(new RTCIceCandidate(candidate))}catch{}}
+      const answer=await pc.createAnswer()
+      await pc.setLocalDescription(answer)
+      await sendPrivateCallSignal({type:'answer',callId:current.id,conversationId:current.conversationId,to:current.remoteUserId,sdp:pc.localDescription?.toJSON()})
+      updatePrivateCall({...current,status:'connecting',incoming:false})
+    }catch(error){
+      notify(error instanceof Error?error.message:'Impossible de rejoindre l’appel. Vérifie les autorisations du micro et de la caméra.')
+      closePrivateCall()
+    }
+  }
+
+  async function declinePrivateCall() {
+    const current=privateCallRef.current
+    if(current)try{await sendPrivateCallSignal({type:'decline',callId:current.id,conversationId:current.conversationId,to:current.remoteUserId})}catch{}
+    closePrivateCall()
+  }
+
+  async function endPrivateCall() {
+    const current=privateCallRef.current
+    if(current)try{await sendPrivateCallSignal({type:'hangup',callId:current.id,conversationId:current.conversationId,to:current.remoteUserId})}catch{}
+    closePrivateCall()
+  }
+
+  function togglePrivateCallMic() {
+    const next=!privateMicMuted
+    privateLocalStreamRef.current?.getAudioTracks().forEach(track=>{track.enabled=!next})
+    setPrivateMicMuted(next)
+  }
+
+  function togglePrivateCallCamera() {
+    const next=!privateCameraOff
+    privateLocalStreamRef.current?.getVideoTracks().forEach(track=>{track.enabled=!next})
+    setPrivateCameraOff(next)
+  }
+
+  async function pollPrivateCallSignals() {
+    if(!supabase||!user||activeNav!=='Messages')return
+    const ids=conversations.filter(c=>c.request_status==='accepted').map(c=>c.id)
+    if(!ids.length)return
+    const {data,error}=await supabase.from('dc_messages').select('id,sender_id,body,conversation_id,created_at').in('conversation_id',ids).like('body','[[dc-call:%').gte('created_at',new Date(Date.now()-120000).toISOString()).order('created_at',{ascending:false}).limit(150)
+    if(error)return
+    for(const row of [...(data??[])].reverse()){
+      if(privateCallProcessedRef.current.has(row.id))continue
+      privateCallProcessedRef.current.add(row.id)
+      let signal:any
+      try{signal=JSON.parse(row.body.slice('[[dc-call:'.length,-2))}catch{continue}
+      if(!signal||signal.to!==user.id||row.sender_id===user.id)continue
+      const current=privateCallRef.current
+      if(signal.type==='offer'){
+        if(Date.now()-new Date(row.created_at).getTime()>90000)continue
+        if(current){
+          try{await sendPrivateCallSignal({type:'busy',callId:signal.callId,conversationId:signal.conversationId,to:row.sender_id})}catch{}
+          continue
+        }
+        const conversation=conversations.find(c=>c.id===signal.conversationId)
+        if(!conversation||conversation.request_status!=='accepted')continue
+        privateCallOfferRef.current=signal
+        setActiveConversation(signal.conversationId)
+        updatePrivateCall({id:signal.callId,conversationId:signal.conversationId,remoteUserId:row.sender_id,remoteName:conversation.other?.display_name||'Membre',kind:signal.kind==='video'?'video':'audio',status:'ringing',incoming:true})
+      }else if(signal.type==='answer'&&current?.id===signal.callId&&privatePeerRef.current&&!privatePeerRef.current.remoteDescription){
+        try{
+          await privatePeerRef.current.setRemoteDescription(new RTCSessionDescription(signal.sdp))
+          const queued=[...privateCallIceQueueRef.current.splice(0),...(privateCallPendingIceRef.current.get(signal.callId)||[])]
+          privateCallPendingIceRef.current.delete(signal.callId)
+          for(const candidate of queued){try{await privatePeerRef.current.addIceCandidate(new RTCIceCandidate(candidate))}catch{}}
+        }catch{notify('Réponse d’appel invalide.');closePrivateCall()}
+      }else if(signal.type==='candidate'){
+        const candidate=signal.candidate as RTCIceCandidateInit
+        if(current?.id===signal.callId&&privatePeerRef.current?.remoteDescription){
+          try{await privatePeerRef.current.addIceCandidate(new RTCIceCandidate(candidate))}catch{}
+        }else if(current?.id===signal.callId){privateCallIceQueueRef.current.push(candidate)}
+        else{
+          const queued=privateCallPendingIceRef.current.get(signal.callId)||[]
+          queued.push(candidate)
+          privateCallPendingIceRef.current.set(signal.callId,queued)
+        }
+      }else if(['hangup','decline','busy'].includes(signal.type)&&current?.id===signal.callId){
+        closePrivateCall()
+        if(signal.type==='decline')notify('L’appel a été refusé.')
+        else if(signal.type==='busy')notify('Ce membre est déjà en appel.')
+        else notify('L’appel est terminé.')
+      }
+    }
   }
 
   async function sendDirectMessage() {
@@ -1406,6 +1596,13 @@ export default function App() {
   }, [activeNav, user, showArchivedChats])
 
   useEffect(()=>{
+    if(!supabase||!user||activeNav!=='Messages')return
+    void pollPrivateCallSignals()
+    const timer=window.setInterval(()=>void pollPrivateCallSignals(),1200)
+    return ()=>window.clearInterval(timer)
+  },[activeNav,user?.id,conversations.map(c=>c.id+':'+c.request_status).join(',')])
+
+  useEffect(()=>{
     if(!supabase||!user||activeNav!=='Messages'||!activeConversation)return
     void loadDirectMessages(activeConversation)
     const timer=window.setInterval(()=>void loadDirectMessages(activeConversation),5000)
@@ -1649,6 +1846,7 @@ export default function App() {
             <div className="message-avatar message-avatar-large">{(conversations.find(c=>c.id===activeConversation)?.other?.display_name||'M').slice(0,1).toUpperCase()}</div>
             <div><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Conversation'}</strong><small>{onlineUserIds.includes(conversations.find(c=>c.id===activeConversation)?.other?.id||'')?'En ligne':'Messagerie privée'}</small></div>
           </div>
+          {conversations.find(c=>c.id===activeConversation)?.request_status==='accepted'&&<div style={{display:'flex',gap:7,alignItems:'center'}}><button className="follow-button" title="Appel audio" aria-label="Appel audio" onClick={()=>void startPrivateCall('audio')} disabled={!!privateCall}>☎ Audio</button><button className="follow-button" title="Appel vidéo" aria-label="Appel vidéo" onClick={()=>void startPrivateCall('video')} disabled={!!privateCall}>▣ Vidéo</button></div>}
           <details className="chat-settings">
             <summary aria-label="Paramètres de discussion">⚙ Paramètres</summary>
             <div className="chat-settings-grid">
@@ -1691,6 +1889,26 @@ export default function App() {
       </> : <div className="messages-no-selection"><div className="messages-no-selection-icon">✉</div><h2>Ta messagerie</h2><p>Sélectionne une conversation ou choisis un membre pour envoyer une demande privée.</p></div>}
     </main>
   </div>
+  {privateCall&&<div role="dialog" aria-modal="true" aria-label="Appel privé" style={{position:'fixed',inset:0,zIndex:10000,background:'rgba(18,14,12,.78)',display:'grid',placeItems:'center',padding:18}}>
+    <div style={{width:'min(560px,100%)',background:'#fff',borderRadius:18,padding:20,boxShadow:'0 20px 70px rgba(0,0,0,.35)',color:'#30251f'}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
+        <div><div className="eyebrow">APPEL PRIVÉ DEV CONNECT</div><h2 style={{margin:'6px 0 2px'}}>{privateCall.remoteName}</h2><p style={{margin:0,fontSize:13,color:'#92847b'}}>{privateCall.incoming?'Appel entrant':privateCall.status==='calling'?'Appel en cours…':privateCall.status==='active'?'Connecté':'Connexion…'} · {privateCall.kind==='video'?'Vidéo':'Audio'}</p></div>
+        <span style={{fontSize:28}}>{privateCall.kind==='video'?'▣':'☎'}</span>
+      </div>
+      {privateCall.incoming?<div style={{display:'flex',gap:10,marginTop:22}}><button className="publish-button" style={{flex:1}} onClick={()=>void acceptPrivateCall()}>Accepter</button><button className="follow-button" style={{flex:1}} onClick={()=>void declinePrivateCall()}>Refuser</button></div>:<>
+        {privateCall.kind==='video'&&<div style={{display:'grid',gridTemplateColumns:'1fr 120px',gap:10,marginTop:16}}>
+          <video autoPlay playsInline ref={el=>{if(el&&el.srcObject!==privateRemoteStream)el.srcObject=privateRemoteStream}} style={{width:'100%',minHeight:180,maxHeight:300,background:'#191919',borderRadius:12,objectFit:'cover'}}/>
+          <video autoPlay muted playsInline ref={el=>{if(el&&el.srcObject!==privateLocalStream)el.srcObject=privateLocalStream}} style={{width:'100%',height:120,background:'#191919',borderRadius:12,objectFit:'cover'}}/>
+        </div>}
+        {privateCall.kind==='audio'&&<audio autoPlay playsInline ref={el=>{if(el&&el.srcObject!==privateRemoteStream)el.srcObject=privateRemoteStream}}/>}
+        <div style={{display:'flex',justifyContent:'center',gap:10,marginTop:20,flexWrap:'wrap'}}>
+          <button className="follow-button" onClick={togglePrivateCallMic}>{privateMicMuted?'Activer le micro':'Couper le micro'}</button>
+          {privateCall.kind==='video'&&<button className="follow-button" onClick={togglePrivateCallCamera}>{privateCameraOff?'Activer la caméra':'Couper la caméra'}</button>}
+          <button className="publish-button" style={{background:'#c43b35'}} onClick={()=>void endPrivateCall()}>Terminer l’appel</button>
+        </div>
+      </>}
+    </div>
+  </div>}
 </section>}
           {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div className="live-create-form" style={{display:'grid',gap:12,margin:'20px 0 24px'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><div key={p.id} className="dc-community-post-row"><p>{p.body}</p>{(p.user_id===user.id||activeCommunityRole==='moderator'||activeCommunityRole==='owner')&&<button className="follow-button" onClick={()=>void deleteCommunityPost(p.id)}>Supprimer</button>}</div>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div><CommunityRoles communityId={activeCommunity} ownerId={communities.find(c=>c.id===activeCommunity)?.owner_id||''} userId={user.id} onNotice={notify}/></div>}</section>}
           {activeNav === 'Communautés' && <section className="right-card" style={{padding:18,marginBottom:20}}><div className="section-heading"><div><strong>Événements de tes communautés</strong><span>Créer un événement et gérer tes inscriptions</span></div></div>{communities.filter(c=>c.joined).map(c=><div key={c.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,marginTop:10}}><strong>{c.name}</strong><input value={eventTitle} onChange={e=>setEventTitle(e.target.value)} placeholder="Titre de l’événement" style={fieldStyle}/><input value={eventDescription} onChange={e=>setEventDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><input value={eventLocation} onChange={e=>setEventLocation(e.target.value)} placeholder="Lieu (facultatif)" style={fieldStyle}/><input type="datetime-local" value={eventStartsAt} onChange={e=>setEventStartsAt(e.target.value)} style={fieldStyle}/><button className="publish-button" onClick={()=>void createCommunityEvent(c.id)}>Créer un événement</button></div>)}{communityEvents.map(event=><div key={event.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong>{event.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{new Date(event.starts_at).toLocaleString('fr-FR')} · {event.location||'Lieu à confirmer'}</p><p style={{fontSize:12}}>{event.description}</p><button className="follow-button" style={{width:'auto',padding:'6px 12px'}} onClick={()=>void toggleEventRsvp(event.id)}>{eventRsvps.includes(event.id)?'Ne plus participer':'Je participe'}</button></div>)}</section>}
