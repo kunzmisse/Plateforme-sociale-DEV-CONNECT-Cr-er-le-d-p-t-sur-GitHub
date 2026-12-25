@@ -93,6 +93,16 @@ export default function App() {
   const [liveChatEnabled,setLiveChatEnabled]=useState(true)
   const [liveSlowMode,setLiveSlowMode]=useState(0)
   const [liveSettingsBusy,setLiveSettingsBusy]=useState(false)
+  const [communityEvents,setCommunityEvents]=useState<Array<{id:string;community_id:string;organizer_id:string;title:string;description:string;starts_at:string;location:string}>>([])
+  const [eventRsvps,setEventRsvps]=useState<string[]>([])
+  const [eventTitle,setEventTitle]=useState('')
+  const [eventDescription,setEventDescription]=useState('')
+  const [eventLocation,setEventLocation]=useState('')
+  const [eventStartsAt,setEventStartsAt]=useState('')
+  const [messageReadIds,setMessageReadIds]=useState<string[]>([])
+  const [onlineUserIds,setOnlineUserIds]=useState<string[]>([])
+  const [smartNotifications,setSmartNotifications]=useState<Array<{id:string;body:string;created_at:string;read_at:string|null;kind:string}>>([])
+  const [adminAuditRows,setAdminAuditRows]=useState<Array<{id:string;action:string;target_type:string;target_id:string|null;created_at:string}>>([])
   const isAdmin = user?.app_metadata?.role === 'admin'
   const isVerified = !!user && verifiedUserIds.includes(user.id)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -227,6 +237,8 @@ export default function App() {
       setAdminLiveRooms(liveRowsResult.data ?? [])
       setAdminReports(reportsResult.data ?? [])
       setAdminTickets(ticketsResult.data ?? [])
+      const {data:auditRows,error:auditError}=await supabase!.from('dc_admin_audit_log').select('id,action,target_type,target_id,created_at').order('created_at',{ascending:false}).limit(50)
+      if(!auditError)setAdminAuditRows(auditRows??[])
       setAdminLoading(false)
     }
     void loadAdmin()
@@ -465,10 +477,11 @@ export default function App() {
   async function loadNotifications() {
     if(!supabase||!user)return
     setNotificationsBusy(true)
-    const [announcementResult, readResult, ownPostsResult] = await Promise.all([
+    const [announcementResult, readResult, ownPostsResult, smartResult] = await Promise.all([
       supabase.from('dc_announcements').select('id,title,message,created_at,author_id').order('created_at',{ascending:false}).limit(50),
       supabase.from('dc_announcement_reads').select('announcement_id').eq('user_id',user.id),
-      supabase.from('dc_posts').select('id').eq('user_id',user.id).limit(100)
+      supabase.from('dc_posts').select('id').eq('user_id',user.id).limit(100),
+      supabase.from('dc_notifications').select('id,body,created_at,read_at,kind').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40)
     ])
     if(announcementResult.error) notify('Notifications indisponibles : '+announcementResult.error.message)
     const announcements=announcementResult.data??[]
@@ -486,7 +499,13 @@ export default function App() {
       ...(comments.data??[]).map(x=>({id:'c'+x.post_id+x.user_id+x.created_at,text:'Nouveau commentaire : '+x.body,created_at:x.created_at})),
       ...(follows.data??[]).map(x=>({id:'f'+x.follower_id,text:'Un membre a commencé à te suivre.',created_at:x.created_at}))
     ].sort((a,b)=>new Date(b.created_at).getTime()-new Date(a.created_at).getTime()).slice(0,30)
+    setSmartNotifications(smartResult.data??[])
     setActivityItems(items);setNotificationsBusy(false)
+  }
+  async function markSmartNotificationRead(id:string) {
+    if(!supabase||!user)return
+    const {error}=await supabase.from('dc_notifications').update({read_at:new Date().toISOString()}).eq('id',id).eq('user_id',user.id)
+    if(!error)setSmartNotifications(rows=>rows.map(row=>row.id===id?{...row,read_at:new Date().toISOString()}:row))
   }
   async function markAnnouncementRead(id:string) {
     if(!supabase||!user||readAnnouncementIds.includes(id))return
@@ -752,9 +771,12 @@ export default function App() {
   }
 
   async function loadDirectMessages(conversationId: string) {
-    if (!supabase) return
+    if (!supabase || !user) return
     const { data, error } = await supabase.from('dc_messages').select('id,sender_id,body,created_at').eq('conversation_id', conversationId).order('created_at', { ascending: true }).limit(200)
-    if (error) notify(error.message); else setDirectMessages(data ?? [])
+    if(error){notify(error.message);return}
+    const rows=data??[];setDirectMessages(rows)
+    const incoming=rows.filter(m=>m.sender_id!==user.id)
+    if(incoming.length){const {data:reads}=await supabase.from('dc_message_reads').select('message_id').eq('user_id',user.id).in('message_id',incoming.map(m=>m.id));const readSet=new Set((reads??[]).map(r=>r.message_id));setMessageReadIds(ids=>Array.from(new Set([...ids,...readSet])));const unread=incoming.filter(m=>!readSet.has(m.id));if(unread.length){const {error:readError}=await supabase.from('dc_message_reads').insert(unread.map(m=>({message_id:m.id,user_id:user.id})));if(!readError)setMessageReadIds(ids=>Array.from(new Set([...ids,...unread.map(m=>m.id)])))}}
   }
 
   async function sendDirectMessage() {
@@ -762,6 +784,28 @@ export default function App() {
     const body = messageDraft.trim()
     const { error } = await supabase.from('dc_messages').insert({ conversation_id: activeConversation, sender_id: user.id, body })
     if (error) notify(error.message); else { setMessageDraft(''); await loadDirectMessages(activeConversation) }
+  }
+
+  async function loadCommunityEvents(communityIds:string[]) {
+    if(!supabase||!user||!communityIds.length){setCommunityEvents([]);return}
+    const {data,error}=await supabase.from('dc_community_events').select('id,community_id,organizer_id,title,description,starts_at,location').in('community_id',communityIds).gte('starts_at',new Date(Date.now()-86400000).toISOString()).order('starts_at').limit(100)
+    if(error){notify('Événements indisponibles : '+error.message);return}
+    const rows=data??[];setCommunityEvents(rows)
+    if(rows.length){const {data:rsvps}=await supabase.from('dc_community_event_rsvps').select('event_id').eq('user_id',user.id).in('event_id',rows.map(e=>e.id));setEventRsvps((rsvps??[]).map(r=>r.event_id))}
+  }
+  async function createCommunityEvent(communityId:string) {
+    if(!supabase||!user)return
+    if(eventTitle.trim().length<3||!eventStartsAt){notify('Ajoute un titre et une date.');return}
+    const {error}=await supabase.from('dc_community_events').insert({community_id:communityId,organizer_id:user.id,title:eventTitle.trim(),description:eventDescription.trim(),location:eventLocation.trim(),starts_at:new Date(eventStartsAt).toISOString()})
+    if(error){notify('Création de l’événement impossible : '+error.message);return}
+    setEventTitle('');setEventDescription('');setEventLocation('');setEventStartsAt('');await loadCommunityEvents([communityId]);notify('Événement créé.')
+  }
+  async function toggleEventRsvp(eventId:string) {
+    if(!supabase||!user)return
+    const attending=eventRsvps.includes(eventId)
+    const result=attending?await supabase.from('dc_community_event_rsvps').delete().eq('event_id',eventId).eq('user_id',user.id):await supabase.from('dc_community_event_rsvps').insert({event_id:eventId,user_id:user.id,response:'going'})
+    if(result.error){notify(result.error.message);return}
+    setEventRsvps(ids=>attending?ids.filter(id=>id!==eventId):[...ids,eventId])
   }
 
   async function loadCommunities() {
@@ -775,6 +819,7 @@ export default function App() {
     const ids = (data ?? []).map(c => c.id)
     const { data: allMembers } = ids.length ? await supabase.from('dc_community_members').select('community_id').in('community_id', ids) : { data: [] }
     setCommunities((data ?? []).map(c => ({ ...c, members: (allMembers ?? []).filter(m => m.community_id === c.id).length, joined: joined.has(c.id) })))
+    await loadCommunityEvents((data??[]).filter(c=>joined.has(c.id)).map(c=>c.id))
   }
 
   async function createCommunity() {
@@ -1075,6 +1120,13 @@ export default function App() {
     if (activeNav === 'En direct') void loadLiveRooms()
   }, [activeNav, user])
 
+  useEffect(()=>{
+    if(!supabase||!user||activeNav!=='Messages')return
+    const channel=supabase.channel('dc-online-presence',{config:{presence:{key:user.id}}})
+    channel.on('presence',{event:'sync'},()=>setOnlineUserIds(Object.keys(channel.presenceState()))).subscribe(status=>{if(status==='SUBSCRIBED')void channel.track({user_id:user.id,online_at:new Date().toISOString()})})
+    return ()=>{void supabase.removeChannel(channel)}
+  },[user?.id,activeNav])
+
   useEffect(() => {
     if (!activeConversation || activeNav !== 'Messages') return
     void loadDirectMessages(activeConversation)
@@ -1138,7 +1190,7 @@ export default function App() {
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
-    { label: 'Vidéos', icon: Play }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Support', icon: MessageCircle },
+    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Support', icon: MessageCircle },
   ]
 
   if (!user) return <div className="app-shell"><header className="topbar"><a className="brand" href="#"><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
@@ -1153,7 +1205,7 @@ export default function App() {
       </header>
       {showNotifications&&<section className="right-card" style={{position:'absolute',zIndex:30,top:70,right:24,width:'min(360px,calc(100vw - 32px))',padding:18,boxShadow:'0 12px 40px #0002'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Notifications</strong><button className="icon-button" onClick={()=>setShowNotifications(false)} aria-label="Fermer"><X size={18}/></button></div>
-        {notificationsBusy?<p>Chargement…</p>:<><div className="announcement-list">{announcementItems.map(item=><article key={item.id} className={readAnnouncementIds.includes(item.id)?'announcement-item':'announcement-item unread'} onClick={()=>void markAnnouncementRead(item.id)}><div className="announcement-item-heading"><strong>{item.title}</strong>{!readAnnouncementIds.includes(item.id)&&<span>Nouveau</span>}</div><p>{item.message}</p><small>{new Date(item.created_at).toLocaleString('fr-FR')}</small></article>)}</div>{activityItems.map(item=><div key={item.id} style={{padding:'10px 0',borderBottom:'1px solid #f0e8e1'}}><p style={{fontSize:13,margin:0}}>{item.text}</p><small style={{color:'#92847b'}}>{new Date(item.created_at).toLocaleString('fr-FR')}</small></div>)}{announcementItems.length===0&&activityItems.length===0&&<p style={{fontSize:13,color:'#92847b'}}>Aucune notification pour le moment.</p>}</>}
+        {notificationsBusy?<p>Chargement…</p>:<><div className="announcement-list">{smartNotifications.map(item=><article key={item.id} className={item.read_at?'announcement-item':'announcement-item unread'} onClick={()=>void markSmartNotificationRead(item.id)}><p>{item.body}</p><small>{new Date(item.created_at).toLocaleString('fr-FR')}</small></article>)}{announcementItems.map(item=><article key={item.id} className={readAnnouncementIds.includes(item.id)?'announcement-item':'announcement-item unread'} onClick={()=>void markAnnouncementRead(item.id)}><div className="announcement-item-heading"><strong>{item.title}</strong>{!readAnnouncementIds.includes(item.id)&&<span>Nouveau</span>}</div><p>{item.message}</p><small>{new Date(item.created_at).toLocaleString('fr-FR')}</small></article>)}</div>{activityItems.map(item=><div key={item.id} style={{padding:'10px 0',borderBottom:'1px solid #f0e8e1'}}><p style={{fontSize:13,margin:0}}>{item.text}</p><small style={{color:'#92847b'}}>{new Date(item.created_at).toLocaleString('fr-FR')}</small></div>)}{announcementItems.length===0&&activityItems.length===0&&smartNotifications.length===0&&<p style={{fontSize:13,color:'#92847b'}}>Aucune notification pour le moment.</p>}</>}
       </section>}
       <div className="layout">
         <aside className={`sidebar ${mobileMenu?'sidebar-open':''}`}>
@@ -1182,6 +1234,7 @@ export default function App() {
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des publications</strong><span>Suppression des publications et de leurs médias associés</span></div></div>{adminLoading ? <p>Chargement…</p> : adminFilteredPosts.length===0 ? <p style={{fontSize:13}}>Aucune publication correspondante.</p> : adminFilteredPosts.map(post=><div key={post.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{post.caption||"Publication avec média"}</strong><div style={{fontSize:11,color:"#92847b"}}>Auteur : {post.user_id.slice(0,8)} · {new Date(post.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>removeAdminPost(post)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Supprimer</button></div>)}</section>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Signalements de comptes</strong><span>Alertes envoyées par les membres</span></div></div>{adminReports.length===0?<p style={{fontSize:13}}>Aucun signalement.</p>:adminReports.map(r=><div key={r.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><div style={{display:'flex',gap:10,alignItems:'center'}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{r.reason} · {r.status}</strong><div style={{fontSize:11,color:'#92847b'}}>Compte : {r.reported_user_id.slice(0,8)} · Par : {r.reporter_id.slice(0,8)} · {new Date(r.created_at).toLocaleString('fr-FR')}</div></div><select value={r.status} onChange={e=>updateReportStatus(r.id,e.target.value)} style={{...fieldStyle,width:135,margin:0}}><option value="open">Ouvert</option><option value="reviewing">En examen</option><option value="resolved">Traité</option><option value="dismissed">Classé</option></select></div>{r.details&&<p style={{fontSize:12,margin:'6px 0'}}>{r.details}</p>}</div>)}</section>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Tickets du support</strong><span>Demandes d'aide et signalements de bugs</span></div></div>{adminTickets.length===0?<p style={{fontSize:13}}>Aucune demande.</p>:adminTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><div style={{display:'flex',gap:10,alignItems:'center'}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · membre {t.user_id.slice(0,8)} · {new Date(t.created_at).toLocaleString('fr-FR')}</div></div><select value={t.status} onChange={e=>updateTicketStatus(t.id,e.target.value)} style={{...fieldStyle,width:145,margin:0}}><option value="open">Ouvert</option><option value="in_progress">En cours</option><option value="resolved">Résolu</option><option value="closed">Fermé</option></select></div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,color:'#666'}}>Réponse : {t.admin_reply}</p>}</div>)}</section>
+            <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Historique des actions administrateur</strong><span>Dernières modifications de modération et de support</span></div></div>{adminAuditRows.length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune action enregistrée pour le moment.</p>:adminAuditRows.map(row=><div key={row.id} style={{padding:'9px 0',borderBottom:'1px solid #eee'}}><strong style={{fontSize:12}}>{row.action}</strong><div style={{fontSize:10,color:'#92847b'}}>{row.target_type} · {row.target_id?.slice(0,8)||'—'} · {new Date(row.created_at).toLocaleString('fr-FR')}</div></div>)}</section>
             <section className="right-card" style={{padding:20}}><div className="section-heading"><div><strong>Modération des directs</strong><span>Arrêter un salon si nécessaire</span></div></div>{adminLiveRooms.length===0?<p style={{fontSize:13}}>Aucun direct en cours.</p>:adminLiveRooms.map(room=><div key={room.id} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderBottom:"1px solid #f0e8e1"}}><div style={{flex:1,minWidth:0}}><strong style={{fontSize:13}}>{room.title}</strong><div style={{fontSize:11,color:"#92847b"}}>Hôte : {room.host_id.slice(0,8)} · {new Date(room.created_at).toLocaleString("fr-FR")}</div></div><button className="follow-button" onClick={()=>endAdminLive(room.id)} style={{width:"auto",padding:"0 12px",color:"#b33"}}>Terminer</button></div>)}</section>
             <p style={{fontSize:11,color:"#92847b"}}>Les actions sont protégées par les règles d’accès Supabase. Les adresses e-mail, mots de passe et contenus privés des messages ne sont pas exposés dans ce panneau.</p>
           </section>}
@@ -1217,8 +1270,10 @@ export default function App() {
             {commentsFor===post.id && <div style={{padding:'0 18px 16px'}}>{(comments[post.id]??[]).map(c=><p key={c.id} style={{fontSize:12,margin:'8px 0'}}>{c.body}</p>)}<div style={{display:'flex',gap:8}}><input value={commentDrafts[post.id]??''} onChange={e=>setCommentDrafts(v=>({...v,[post.id]:e.target.value}))} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={()=>addComment(post.id)}>Envoyer</button></div></div>}
           </article>)}</div>
           <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
-          {activeNav === 'Messages' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="welcome-row"><div><div className="eyebrow">MESSAGERIE PRIVÉE</div><h1>Messages <span>directs.</span></h1><p>Tu peux contacter tous les membres, même sans abonnement réciproque.</p></div></div><div style={{display:'grid',gridTemplateColumns:'minmax(190px,0.8fr) minmax(0,1.4fr)',gap:16}}><div><strong>Membres</strong>{peopleDirectory.map(p=><div key={p.id} style={{display:'flex',gap:8,alignItems:'center',padding:'10px 0',borderBottom:'1px solid #eee'}}><div style={{flex:1,fontSize:13}}>{p.display_name}<small style={{display:'block',color:'#92847b'}}>@{p.username||'membre'}</small></div><button className="follow-button" onClick={()=>startConversation(p)}>Écrire</button></div>)}<strong style={{display:'block',marginTop:16}}>Conversations</strong>{conversations.map(c=><button key={c.id} className="nav-item" style={{width:'100%'}} onClick={()=>setActiveConversation(c.id)}>{c.other?.display_name||'Conversation'}</button>)}</div><div style={{border:'1px solid #eee',borderRadius:12,padding:12,minHeight:300,display:'flex',flexDirection:'column'}}><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Choisis un membre'}</strong><div style={{flex:1,maxHeight:360,overflowY:'auto',padding:'12px 0'}}>{directMessages.map(m=><div key={m.id} style={{textAlign:m.sender_id===user.id?'right':'left',margin:'8px 0'}}><span style={{display:'inline-block',background:m.sender_id===user.id?'#fce9dc':'#f2f1ef',padding:'9px 12px',borderRadius:12,maxWidth:'85%',fontSize:13}}>{m.body}</span></div>)}</div>{activeConversation&&<div style={{display:'flex',gap:8}}><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendDirectMessage()}} placeholder="Ton message…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendDirectMessage}>Envoyer</button></div>}</div></div></section>}
+          {activeNav === 'Reels' && <section className="reels-page"><div className="welcome-row"><div><div className="eyebrow"><Video size={14}/> VIDÉOS COURTES</div><h1>Reels <span>DEV CONNECT.</span></h1><p>Vidéos verticales publiées par les membres.</p></div></div><div className="reels-list">{posts.filter(p=>p.media_type==='video'&&p.mediaUrl).map(post=><article className="reel-card" key={post.id}><video src={post.mediaUrl} controls playsInline loop preload="metadata"/><div className="reel-caption"><strong>{post.profile?.display_name||'Membre'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge">✓</span>}</strong><p>{post.caption}</p><div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18}/> {post.likes}</button><button onClick={()=>{setActiveNav('Vidéos');setCommentsFor(post.id);void loadComments(post.id)}}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button></div></div></article>)}{posts.filter(p=>p.media_type==='video').length===0&&<div className="empty-state">Aucune vidéo courte pour le moment. Publie une vidéo dans le fil pour la retrouver ici.</div>}</div></section>}
+          {activeNav === 'Messages' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="welcome-row"><div><div className="eyebrow">MESSAGERIE PRIVÉE</div><h1>Messages <span>directs.</span></h1><p>Tu peux contacter tous les membres, même sans abonnement réciproque.</p></div></div><div style={{display:'grid',gridTemplateColumns:'minmax(190px,0.8fr) minmax(0,1.4fr)',gap:16}}><div><strong>Membres</strong>{peopleDirectory.map(p=><div key={p.id} style={{display:'flex',gap:8,alignItems:'center',padding:'10px 0',borderBottom:'1px solid #eee'}}><div style={{flex:1,fontSize:13}}>{p.display_name}<small style={{display:'block',color:onlineUserIds.includes(p.id)?'#23845a':'#92847b'}}>{onlineUserIds.includes(p.id)?'● En ligne':'○ Hors ligne'} · @{p.username||'membre'}</small></div><button className="follow-button" onClick={()=>startConversation(p)}>Écrire</button></div>)}<strong style={{display:'block',marginTop:16}}>Conversations</strong>{conversations.map(c=><button key={c.id} className="nav-item" style={{width:'100%'}} onClick={()=>setActiveConversation(c.id)}>{c.other?.display_name||'Conversation'}</button>)}</div><div style={{border:'1px solid #eee',borderRadius:12,padding:12,minHeight:300,display:'flex',flexDirection:'column'}}><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Choisis un membre'}</strong><div style={{flex:1,maxHeight:360,overflowY:'auto',padding:'12px 0'}}>{directMessages.map(m=><div key={m.id} style={{textAlign:m.sender_id===user.id?'right':'left',margin:'8px 0'}}><span style={{display:'inline-block',background:m.sender_id===user.id?'#fce9dc':'#f2f1ef',padding:'9px 12px',borderRadius:12,maxWidth:'85%',fontSize:13}}>{m.body}</span>{m.sender_id===user.id&&<small style={{display:'block',fontSize:9,color:'#92847b'}}>{messageReadIds.includes(m.id)?'Lu':'Envoyé'}</small>}</div>)}</div>{activeConversation&&<div style={{display:'flex',gap:8}}><input value={messageDraft} onChange={e=>setMessageDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void sendDirectMessage()}} placeholder="Ton message…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendDirectMessage}>Envoyer</button></div>}</div></div></section>}
           {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div className="live-create-form" style={{display:'grid',gap:12,margin:'20px 0 24px'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><p key={p.id} style={{fontSize:13,padding:8,background:'#faf7f4',borderRadius:8}}>{p.body}</p>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div></div>}</section>}
+          {activeNav === 'Communautés' && <section className="right-card" style={{padding:18,marginBottom:20}}><div className="section-heading"><div><strong>Événements de tes communautés</strong><span>Créer un événement et gérer tes inscriptions</span></div></div>{communities.filter(c=>c.joined).map(c=><div key={c.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,marginTop:10}}><strong>{c.name}</strong><input value={eventTitle} onChange={e=>setEventTitle(e.target.value)} placeholder="Titre de l’événement" style={fieldStyle}/><input value={eventDescription} onChange={e=>setEventDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><input value={eventLocation} onChange={e=>setEventLocation(e.target.value)} placeholder="Lieu (facultatif)" style={fieldStyle}/><input type="datetime-local" value={eventStartsAt} onChange={e=>setEventStartsAt(e.target.value)} style={fieldStyle}/><button className="publish-button" onClick={()=>void createCommunityEvent(c.id)}>Créer un événement</button></div>)}{communityEvents.map(event=><div key={event.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong>{event.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{new Date(event.starts_at).toLocaleString('fr-FR')} · {event.location||'Lieu à confirmer'}</p><p style={{fontSize:12}}>{event.description}</p><button className="follow-button" style={{width:'auto',padding:'6px 12px'}} onClick={()=>void toggleEventRsvp(event.id)}>{eventRsvps.includes(event.id)?'Ne plus participer':'Je participe'}</button></div>)}</section>}
           {activeNav === 'Support' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><MessageCircle size={14}/> CENTRE D'AIDE</div><h1>Support <span>DEV CONNECT.</span></h1>
             <p style={{fontSize:13,color:'#92847b'}}>Signale un bug, un problème de compte, un souci de sécurité ou propose une amélioration. N'inclus jamais ton mot de passe ni de données sensibles.</p>
