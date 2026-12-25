@@ -31,7 +31,8 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
   const [earned,setEarned]=useState<Array<{badge_id:string;awarded_at:string;note:string}>>([])
   const [awardUsername,setAwardUsername]=useState('')
   const [awardBadgeId,setAwardBadgeId]=useState('')
-  const [birthday,setBirthday]=useState('')
+  const [birthdayMonth,setBirthdayMonth]=useState('')
+  const [birthdayDay,setBirthdayDay]=useState('')
   const [birthdayVisibility,setBirthdayVisibility]=useState('private')
   const [birthdayRows,setBirthdayRows]=useState<Array<{user_id:string;birth_date:string;show_year:boolean;person?:Person}>>([])
   const [mini,setMini]=useState<MiniPage|null>(null)
@@ -86,10 +87,10 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
   async function loadBirthday(){
     if(!supabase)return
     const [mine,all]=await Promise.all([
-      supabase.from('dc_profile_birthdays').select('birth_date,visibility').eq('user_id',userId).maybeSingle(),
-      supabase.from('dc_profile_birthdays').select('user_id,birth_date,show_year').neq('user_id',userId)
+      supabase.from('dc_profile_birthdays').select('birthday_month,birthday_day,visibility').eq('user_id',userId).maybeSingle(),
+      supabase.from('dc_profile_birthdays').select('user_id,birthday_month,birthday_day,show_year').neq('user_id',userId)
     ])
-    if(mine.data){setBirthday(mine.data.birth_date);setBirthdayVisibility(mine.data.visibility)}
+    if(mine.data){setBirthdayMonth(String(mine.data.birthday_month));setBirthdayDay(String(mine.data.birthday_day));setBirthdayVisibility(mine.data.visibility)}
     const ids=(all.data??[]).map(x=>x.user_id)
     const {data:people}=ids.length?await supabase.from('dc_profiles').select('id,username,display_name').in('id',ids):{data:[] as Person[]}
     setBirthdayRows((all.data??[]).map(x=>({...x,person:(people??[]).find(p=>p.id===x.user_id) as Person|undefined})))
@@ -161,8 +162,10 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
     setAwardUsername('');setAwardBadgeId('');onNotice('Badge attribué.')
   }
   async function saveBirthday(){
-    if(!supabase||!birthday)return
-    const {error}=await supabase.from('dc_profile_birthdays').upsert({user_id:userId,birth_date:birthday,visibility:birthdayVisibility,show_year:false,updated_at:new Date().toISOString()},{onConflict:'user_id'})
+    if(!supabase||!birthdayMonth||!birthdayDay)return
+    const month=Number(birthdayMonth),day=Number(birthdayDay)
+    if(day>new Date(2000,month,0).getDate()){onNotice('Choisis un jour valide pour ce mois.');return}
+    const {error}=await supabase.from('dc_profile_birthdays').upsert({user_id:userId,birthday_month:month,birthday_day:day,visibility:birthdayVisibility,show_year:false,updated_at:new Date().toISOString()},{onConflict:'user_id'})
     if(error){onNotice('Enregistrement impossible : '+error.message);return}
     onNotice('Préférences d’anniversaire enregistrées.')
   }
@@ -178,7 +181,7 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
     setMini({...data,links:Array.isArray(data.links)?data.links:[]});onNotice('Mini-page enregistrée.')
   }
   const earnedIds=useMemo(()=>new Set(earned.map(x=>x.badge_id)),[earned])
-  const nextBirthdays=useMemo(()=>birthdayRows.filter(x=>{const d=new Date(x.birth_date+'T12:00:00');const now=new Date();const next=new Date(now.getFullYear(),d.getMonth(),d.getDate());if(next<new Date(now.getFullYear(),now.getMonth(),now.getDate()))next.setFullYear(now.getFullYear()+1);return next.getTime()-now.getTime()<30*86400000}).sort((a,b)=>new Date(a.birth_date).getTime()-new Date(b.birth_date).getTime()),[birthdayRows])
+  const nextBirthdays=useMemo(()=>birthdayRows.map(x=>{const now=new Date();const next=new Date(now.getFullYear(),x.birthday_month-1,x.birthday_day,12);if(next<new Date(now.getFullYear(),now.getMonth(),now.getDate()))next.setFullYear(now.getFullYear()+1);return {...x,next}}).filter(x=>x.next.getTime()-Date.now()<30*86400000).sort((a,b)=>a.next.getTime()-b.next.getTime()),[birthdayRows])
   const sharedUrl=mini?window.location.origin+'/?mini='+encodeURIComponent(mini.slug):''
 
   useEffect(()=>{
@@ -214,7 +217,7 @@ export default function MemberFeatures({userId,onlineUserIds,isAdmin,onNavigate,
 
     {tab==='badges'&&<section style={card}><div className="dc-row-between"><div><h2>Badges et récompenses</h2><p style={muted}>Les récompenses attribuées par l’équipe apparaissent ici.</p></div><span className="dc-feature-count">{earned.length}/{badges.length}</span></div><div className="dc-badge-grid">{badges.map(b=><div key={b.id} className={earnedIds.has(b.id)?'dc-badge-card earned':'dc-badge-card'}><span>{b.icon}</span><strong>{b.name}</strong><small>{b.description}</small><em>{earnedIds.has(b.id)?'Obtenu':'À obtenir'}</em></div>)}</div>{earned.length>0&&<div style={{marginTop:14}}>{earned.map(e=><p key={e.badge_id} style={muted}>✓ {badges.find(b=>b.id===e.badge_id)?.name} · {new Date(e.awarded_at).toLocaleDateString('fr-FR')}</p>)}</div>}{/* Admin award controls are rendered by the admin-only panel below. */}</section>}
 
-    {tab==='birthday'&&<section style={card}><h2>Anniversaires</h2><p style={muted}>Ta date reste privée par défaut. L’année de naissance n’est jamais affichée aux autres membres.</p><label style={{display:'block',fontSize:12}}>Date d’anniversaire<input type="date" value={birthday} onChange={e=>setBirthday(e.target.value)} style={field}/></label><label style={{display:'block',fontSize:12,marginTop:12}}>Qui peut la voir ?<select value={birthdayVisibility} onChange={e=>setBirthdayVisibility(e.target.value)} style={field}><option value="private">Moi uniquement</option><option value="followers">Mes abonnés</option><option value="public">Tous les membres</option></select></label><button style={{...primary,marginTop:12}} onClick={()=>void saveBirthday()}>Enregistrer mes préférences</button><h3 style={{marginTop:24}}>Anniversaires à venir</h3>{nextBirthdays.length===0?<p style={muted}>Aucun anniversaire visible dans les 30 prochains jours.</p>:nextBirthdays.map(b=><div className="dc-feature-row" key={b.user_id}><span className="dc-feature-avatar">🎂</span><div><strong>{b.person?.display_name||'Membre'}</strong><small>{new Date(b.birth_date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long'})}</small></div></div>)}</section>}
+    {tab==='birthday'&&<section style={card}><h2>Anniversaires</h2><p style={muted}>Ta date reste privée par défaut. L’année de naissance n’est jamais affichée aux autres membres.</p><div className="dc-feature-create"><label style={{flex:1,fontSize:12}}>Mois<select value={birthdayMonth} onChange={e=>setBirthdayMonth(e.target.value)} style={field}><option value="">Choisir</option>{['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'].map((m,i)=><option key={m} value={i+1}>{m}</option>)}</select></label><label style={{flex:1,fontSize:12}}>Jour<select value={birthdayDay} onChange={e=>setBirthdayDay(e.target.value)} style={field}><option value="">Choisir</option>{Array.from({length:birthdayMonth?new Date(2000,Number(birthdayMonth),0).getDate():31},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}</option>)}</select></label></div><label style={{display:'block',fontSize:12,marginTop:12}}>Qui peut la voir ?<select value={birthdayVisibility} onChange={e=>setBirthdayVisibility(e.target.value)} style={field}><option value="private">Moi uniquement</option><option value="followers">Mes abonnés</option><option value="public">Tous les membres</option></select></label><button style={{...primary,marginTop:12}} onClick={()=>void saveBirthday()}>Enregistrer mes préférences</button><h3 style={{marginTop:24}}>Anniversaires à venir</h3>{nextBirthdays.length===0?<p style={muted}>Aucun anniversaire visible dans les 30 prochains jours.</p>:nextBirthdays.map(b=><div className="dc-feature-row" key={b.user_id}><span className="dc-feature-avatar">🎂</span><div><strong>{b.person?.display_name||'Membre'}</strong><small>{new Date(2000,b.birthday_month-1,b.birthday_day,12).toLocaleDateString('fr-FR',{day:'numeric',month:'long'})}</small></div></div>)}</section>}
 
     {tab==='mini'&&<section style={card}><div className="dc-row-between"><div><h2>Ta mini-page publique</h2><p style={muted}>Un petit espace partageable pour présenter tes liens et tes projets.</p></div><Globe size={20}/></div><label style={{display:'block',fontSize:12}}>Titre<input value={miniTitle} onChange={e=>setMiniTitle(e.target.value)} maxLength={80} style={field} placeholder="Mon univers"/></label><label style={{display:'block',fontSize:12}}>Adresse personnalisée<input value={miniSlug} onChange={e=>setMiniSlug(e.target.value)} maxLength={31} style={field} placeholder="mon-espace"/></label><label style={{display:'block',fontSize:12}}>Présentation<textarea value={miniBio} onChange={e=>setMiniBio(e.target.value)} maxLength={500} rows={3} style={field}/></label><label style={{display:'block',fontSize:12}}>Thème<select value={miniTheme} onChange={e=>setMiniTheme(e.target.value)} style={field}><option value="orange">Orange</option><option value="violet">Violet</option><option value="blue">Bleu</option><option value="mint">Menthe</option><option value="dark">Sombre</option></select></label><h3 style={{marginTop:18}}>Liens</h3>{miniLinks.map((link,i)=><div className="dc-feature-create" key={i}><input value={link.label} onChange={e=>setMiniLinks(v=>v.map((x,j)=>j===i?{...x,label:e.target.value}:x))} placeholder="Nom du lien" style={field}/><input value={link.url} onChange={e=>setMiniLinks(v=>v.map((x,j)=>j===i?{...x,url:e.target.value}:x))} placeholder="https://…" style={field}/><button style={soft} onClick={()=>setMiniLinks(v=>v.filter((_,j)=>j!==i))}><X size={14}/></button></div>)}{miniLinks.length<8&&<button style={soft} onClick={()=>setMiniLinks(v=>[...v,{label:'',url:''}])}><Plus size={14}/> Ajouter un lien</button>}<label style={{display:'flex',gap:9,alignItems:'center',fontSize:12,marginTop:16}}><input type="checkbox" checked={miniPublished} onChange={e=>setMiniPublished(e.target.checked)}/> Publier ma mini-page</label><button style={{...primary,marginTop:12}} disabled={busy} onClick={()=>void saveMini()}>{busy?'Enregistrement…':'Enregistrer la mini-page'}</button>{mini&&<div style={{marginTop:14,padding:12,background:'#fff7f0',borderRadius:10}}><div style={{fontSize:11,color:'#92847b'}}>Lien de partage</div><a href={sharedUrl} target="_blank" rel="noreferrer">{sharedUrl}</a><button style={{...soft,marginLeft:8}} onClick={()=>{void navigator.clipboard?.writeText(sharedUrl);onNotice('Lien copié.')}}><Link2 size={13}/> Copier</button></div>}</section>}
 
