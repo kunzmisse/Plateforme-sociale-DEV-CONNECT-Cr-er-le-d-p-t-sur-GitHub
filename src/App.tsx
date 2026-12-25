@@ -1427,6 +1427,7 @@ export default function App() {
     <main className={`messages-chat-panel chat-theme-${chatSettings.theme}`}>
       {activeConversation ? <>
         <header className="messages-chat-header">
+          <button className="messages-back-button" onClick={()=>setActiveConversation(null)} aria-label="Retour à la liste des discussions">‹ <span>Messages</span></button>
           <div className="messages-chat-person">
             <div className="message-avatar message-avatar-large">{(conversations.find(c=>c.id===activeConversation)?.other?.display_name||'M').slice(0,1).toUpperCase()}</div>
             <div><strong>{conversations.find(c=>c.id===activeConversation)?.other?.display_name||'Conversation'}</strong><small>{onlineUserIds.includes(conversations.find(c=>c.id===activeConversation)?.other?.id||'')?'En ligne':'Messagerie privée'}</small></div>
