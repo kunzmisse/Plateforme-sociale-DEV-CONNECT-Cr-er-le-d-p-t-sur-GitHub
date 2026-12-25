@@ -8,7 +8,8 @@ const input:React.CSSProperties={width:'100%',padding:'11px 12px',border:'1px so
 const primary:React.CSSProperties={border:0,borderRadius:9,padding:'10px 14px',background:'#f47b2b',color:'#fff',fontWeight:700,cursor:'pointer',marginTop:9}
 const soft:React.CSSProperties={border:'1px solid #e8ddd4',borderRadius:9,padding:'8px 11px',background:'#fff',cursor:'pointer',fontSize:12}
 const muted:React.CSSProperties={color:'#887d75',fontSize:12}
-const safeChallengeTemplates=['Créer une petite idée créative','Découvrir un sujet qui t’intéresse','Apprendre une notion nouvelle','Écrire un message d’encouragement','Organiser un petit espace de travail','Faire une pause calme loin des écrans']\nconst tabs:Array<[Tab,string]>=[['questions','Boîte à questions'],['challenges','Défis quotidiens'],['memories','Mur de souvenirs'],['lists','Listes collaboratives'],['guestbook','Livre d’or'],['scheduled','Publications programmées'],['trends','Tendances'],['tournaments','Tournois'],['status','Statut'],['notes','Notes partagées'],['portfolio','Portfolio'],['polls','Sondages & reposts']]
+const safeChallengeTemplates=['Créer une petite idée créative','Découvrir un sujet qui t’intéresse','Apprendre une notion nouvelle','Écrire un message d’encouragement','Organiser un petit espace de travail','Faire une pause calme loin des écrans']
+const tabs:Array<[Tab,string]>=[['questions','Boîte à questions'],['challenges','Défis quotidiens'],['memories','Mur de souvenirs'],['lists','Listes collaboratives'],['guestbook','Livre d’or'],['scheduled','Publications programmées'],['trends','Tendances'],['tournaments','Tournois'],['status','Statut'],['notes','Notes partagées'],['portfolio','Portfolio'],['polls','Sondages & reposts']]
 export default function CommunitySuite({userId,onNotice,onNavigate}:{userId:string;onNotice:(s:string)=>void;onNavigate:(s:string)=>void}){
  const [tab,setTab]=useState<Tab>('questions')
  const [rows,setRows]=useState<Record<string,Row[]>>({})
@@ -33,7 +34,8 @@ export default function CommunitySuite({userId,onNotice,onNavigate}:{userId:stri
  const [endDate,setEndDate]=useState('')
  const [questionAnon,setQuestionAnon]=useState(false)
  const [publicTarget,setPublicTarget]=useState('')
- const [statusExpires,setStatusExpires]=useState('24h')\n const [challengeTemplate,setChallengeTemplate]=useState(safeChallengeTemplates[0])
+ const [statusExpires,setStatusExpires]=useState('24h')
+ const [challengeTemplate,setChallengeTemplate]=useState(safeChallengeTemplates[0])
 
  const load=async()=>{
   if(!supabase)return
@@ -98,7 +100,7 @@ export default function CommunitySuite({userId,onNotice,onNavigate}:{userId:stri
  async function moderateGuestbook(id:string,approved:boolean){await act(()=>supabase!.from('dc_guestbook_entries').update({approved}).eq('id',id).eq('profile_id',userId),approved?'Message publié.':'Message masqué.')}
  async function schedulePost(){if(!title.trim()||!date)return;const scheduledFor=new Date(date).toISOString();if(new Date(scheduledFor)<=new Date()){onNotice('Choisis une date future.');return}await act(()=>supabase!.from('dc_scheduled_posts').insert({user_id:userId,caption:title.trim(),scheduled_for:scheduledFor}),'Publication programmée enregistrée.');setTitle('');setDate('')}
  async function publishScheduled(item:Row){if(!supabase)return;setBusy(true);try{const p=await supabase.from('dc_posts').insert({user_id:userId,caption:item.caption,media_type:'text',media_path:null}).select('id').single();if(p.error)throw p.error;const u=await supabase.from('dc_scheduled_posts').update({status:'published',published_post_id:p.data.id}).eq('id',item.id).eq('user_id',userId);if(u.error)throw u.error;onNotice('Publication créée dans ton fil.');await load()}catch(e:any){onNotice('Publication impossible : '+e.message)}finally{setBusy(false)}}
- async function createTournament(){if(!title.trim()||!date)return;if(/\\b(mise|pari|parier|argent|casino|loterie|bet|stake|cash)\\b/i.test(title+' '+description)){onNotice('Les tournois DEV CONNECT sont sans mise ni argent.');return}await act(()=>supabase!.from('dc_tournaments').insert({creator_id:userId,title:title.trim(),description:description.trim(),starts_at:new Date(date).toISOString(),ends_at:endDate?new Date(endDate).toISOString():null}),'Tournoi créé.');setTitle('');setDescription('')}
+ async function createTournament(){if(!title.trim()||!date)return;if(/\b(mise|pari|parier|argent|casino|loterie|bet|stake|cash)\b/i.test(title+' '+description)){onNotice('Les tournois DEV CONNECT sont sans mise ni argent.');return}await act(()=>supabase!.from('dc_tournaments').insert({creator_id:userId,title:title.trim(),description:description.trim(),starts_at:new Date(date).toISOString(),ends_at:endDate?new Date(endDate).toISOString():null}),'Tournoi créé.');setTitle('');setDescription('')}
  async function enterTournament(id:string){if(!entryName.trim())return;await act(()=>supabase!.from('dc_tournament_entries').insert({tournament_id:id,user_id:userId,entry_name:entryName.trim()}),'Inscription au tournoi confirmée.');setEntryName('')}
  async function saveStatus(){const expires=statusExpires==='never'?null:new Date(Date.now()+(statusExpires==='1h'?3600000:86400000)).toISOString();await act(()=>supabase!.from('dc_member_statuses').upsert({user_id:userId,status:status.trim(),expires_at:expires,updated_at:new Date().toISOString()},{onConflict:'user_id'}),'Statut mis à jour.')}
  async function createNote(){if(!title.trim())return;const r=await act(()=>supabase!.from('dc_shared_notes').insert({owner_id:userId,title:title.trim(),body:noteBody}).select().single(),'Note créée.');if(r?.data)setSelected(r.data.id);setTitle('');setNoteBody('')}
