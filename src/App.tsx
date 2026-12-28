@@ -7,8 +7,7 @@ import {
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import { translateDocument } from './lib/i18n'
-
-const DeveloperTools = lazy(() => import('./features/DeveloperTools'))
+import DeveloperTools from './features/DeveloperTools'
 const PersonalSpace = lazy(() => import('./features/PersonalSpace'))
 const AdvancedSpaces = lazy(() => import('./features/AdvancedSpaces'))
 const ProfileDashboard = lazy(() => import('./features/ProfileDashboard'))
@@ -1743,7 +1742,7 @@ export default function App() {
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>{setActiveNav('Paramètres');setMobileMenu(false)}}><Settings2 size={19}/><span>{navLabel("Paramètres")}</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
         <main className="feed-column">
-          {activeNav === 'Developer Tools' && <Suspense fallback={<div className="empty-state">Chargement des outils développeurs…</div>}><DeveloperTools /></Suspense>}
+          {activeNav === 'Developer Tools' && <DeveloperTools />}
           {activeNav === "Administration" && canAccessAdmin && <Suspense fallback={<div className="empty-state">Chargement de l’administration…</div>}><AdminControlCenter userId={user.id} permissions={adminPermissions} superAdmin={isAdmin} onNotice={notify} /></Suspense>}
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
             <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
