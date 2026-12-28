@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal, BarChart3,
   Play, Plus, Search, Send, Settings2, Sparkles, Users, Video,
-  X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck, UserRound, Moon, Sun
+  X, Heart, Hash, Menu, Radio, Globe2, LogOut, Code2, ShieldCheck, UserRound, Moon, Sun
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
@@ -15,6 +15,7 @@ import MemberFeatures from './features/MemberFeatures'
 import CommunitySuite from './features/CommunitySuite'
 import AdminControlCenter from './features/AdminControlCenter'
 import PublicLanding from './features/PublicLanding'
+import DeveloperTools from './features/DeveloperTools'
 import { translateDocument } from './lib/i18n'
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
@@ -1703,10 +1704,10 @@ export default function App() {
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Studio créateur', icon: BarChart3 }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
-    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Fonctions membres', icon: Sparkles }, { label: 'Espace communautaire', icon: Sparkles }, { label: 'Support', icon: MessageCircle },
+    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Fonctions membres', icon: Sparkles }, { label: 'Espace communautaire', icon: Sparkles }, { label: 'Developer Tools', icon: Code2 }, { label: 'Support', icon: MessageCircle },
   ]
 
-  const navLabel=(label:string)=>({fr:label,en:({'Accueil':'Home','Explorer':'Explore','Messages':'Messages','Studio créateur':'Creator Studio','Mon profil':'My profile','Communautés':'Communities','Vidéos':'Videos','Reels':'Reels','En direct':'Live','Enregistrés':'Saved','Mon espace':'My space','Fonctions membres':'Member features','Espace communautaire':'Community hub','Support':'Support','Administration':'Administration','Paramètres':'Settings'} as Record<string,string>)[label]||label,ar:({'Accueil':'الرئيسية','Explorer':'استكشف','Messages':'الرسائل','Studio créateur':'استوديو المبدعين','Mon profil':'ملفي الشخصي','Communautés':'المجتمعات','Vidéos':'الفيديوهات','Reels':'مقاطع قصيرة','En direct':'مباشر','Enregistrés':'المحفوظات','Mon espace':'مساحتي','Fonctions membres':'ميزات الأعضاء','Espace communautaire':'مساحة المجتمع','Support':'الدعم','Administration':'الإدارة','Paramètres':'الإعدادات'} as Record<string,string>)[label]||label})[language]
+  const navLabel=(label:string)=>({fr:label,en:({'Accueil':'Home','Explorer':'Explore','Messages':'Messages','Studio créateur':'Creator Studio','Mon profil':'My profile','Communautés':'Communities','Vidéos':'Videos','Reels':'Reels','En direct':'Live','Enregistrés':'Saved','Mon espace':'My space','Fonctions membres':'Member features','Espace communautaire':'Community hub','Developer Tools':'Developer Tools','Support':'Support','Administration':'Administration','Paramètres':'Settings'} as Record<string,string>)[label]||label,ar:({'Accueil':'الرئيسية','Explorer':'استكشف','Messages':'الرسائل','Studio créateur':'استوديو المبدعين','Mon profil':'ملفي الشخصي','Communautés':'المجتمعات','Vidéos':'الفيديوهات','Reels':'مقاطع قصيرة','En direct':'مباشر','Enregistrés':'المحفوظات','Mon espace':'مساحتي','Fonctions membres':'ميزات الأعضاء','Espace communautaire':'مساحة المجتمع','Developer Tools':'أدوات المطورين','Support':'الدعم','Administration':'الإدارة','Paramètres':'الإعدادات'} as Record<string,string>)[label]||label})[language]
 
   const featureNavKeys:Record<string,string>={'Reels':'reels','En direct':'live_audio','Communautés':'community_spaces'}
   const visibleNavItems=navItems.filter(item=>{const key=featureNavKeys[item.label];return !key||featureFlags[key]!==false})
@@ -1740,6 +1741,7 @@ export default function App() {
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>{setActiveNav('Paramètres');setMobileMenu(false)}}><Settings2 size={19}/><span>{navLabel("Paramètres")}</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
         <main className="feed-column">
+          {activeNav === 'Developer Tools' && <DeveloperTools />}
           {activeNav === "Administration" && canAccessAdmin && <AdminControlCenter userId={user.id} permissions={adminPermissions} superAdmin={isAdmin} onNotice={notify} />}
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
             <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
