@@ -9,14 +9,14 @@ export default function ApiExplorer() {
   const [query, setQuery] = useState('')
   const [url, setUrl] = useState<string>(apiCatalog[0].url)
   const [method, setMethod] = useState<string>('GET')
-  const [headersText, setHeadersText] = useState('{
+  const [headersText, setHeadersText] = useState(`{
   "Accept": "application/json"
-}')
-  const [body, setBody] = useState('{
+}`)
+  const [body, setBody] = useState(`{
   "title": "Mon nouvel article",
   "body": "Contenu de démonstration",
   "userId": 1
-}')
+}`)
   const [response, setResponse] = useState<ApiResponse | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
