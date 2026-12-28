@@ -49,12 +49,13 @@ export default function DeveloperTools() {
   const filteredApis = useMemo(() => apiCatalog.filter(api => (api.name + api.category + api.description).toLowerCase().includes(apiSearch.toLowerCase())), [apiSearch])
 
   function runPreview() {
-    const safeHtml = html.replace(/<script[\\s\\S]*?<\\/script>/gi, '')
-    const safeJs = js.replace(/<\\/script/gi, '<\\\\/script')
-    setPreview(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:16px;background:#fffdfa;color:#30251f}${css}</style></head><body>${safeHtml}<script>
-      const originalLog = console.log; console.log = (...args) => { originalLog(...args) };
-      try { ${safeJs} } catch (error) { document.body.insertAdjacentHTML('beforeend', '<pre style="color:#b42318;white-space:pre-wrap"></pre>'); document.querySelector('pre').textContent = error.message; }
-    <\\/script></body></html>`)
+    const safeHtml = html.replace(/<script[\s\S]*?<\/script>/gi, '')
+    const safeJs = js.replace(/<\/script/gi, '<\\/script')
+    const openScript = '<scr' + 'ipt>'
+    const closeScript = '</scr' + 'ipt>'
+    setPreview('<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:16px;background:#fffdfa;color:#30251f}' + css + '</style></head><body>' + safeHtml + openScript +
+      'try { ' + safeJs + ' } catch (error) { document.body.insertAdjacentHTML("beforeend", "<pre></pre>"); document.querySelector("pre").textContent = error.message; }' +
+      closeScript + '</body></html>')
   }
 
   async function copyText(value: string, label: string) {
