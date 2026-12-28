@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal, BarChart3,
   Play, Plus, Search, Send, Settings2, Sparkles, Users, Video,
-  X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck, UserRound, Moon, Sun
+  X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck, UserRound, Moon, Sun, Code2, Activity, Cloud
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
@@ -10,6 +10,12 @@ import PersonalSpace from './features/PersonalSpace'
 import AdvancedSpaces from './features/AdvancedSpaces'
 import ProfileDashboard from './features/ProfileDashboard'
 import CreatorStudio from './features/CreatorStudio'
+import ApiExplorer from './features/developer-tools/components/ApiExplorer'
+import CodePlayground from './features/developer-tools/components/CodePlayground'
+import EndpointMonitor from './features/developer-tools/components/EndpointMonitor'
+import HostingGuide from './features/developer-tools/components/HostingGuide'
+import SnippetLibrary from './features/developer-tools/components/SnippetLibrary'
+import './features/developer-tools/developer-tools.css'
 import CommunityRoles from './features/CommunityRoles'
 import MemberFeatures from './features/MemberFeatures'
 import CommunitySuite from './features/CommunitySuite'
@@ -1703,10 +1709,11 @@ export default function App() {
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Studio créateur', icon: BarChart3 }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
-    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Fonctions membres', icon: Sparkles }, { label: 'Espace communautaire', icon: Sparkles }, { label: 'Support', icon: MessageCircle },
+    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video },
+    { label: 'API Explorer', icon: Search }, { label: 'Code Playground', icon: Code2 }, { label: 'Bibliothèque de code', icon: Bookmark }, { label: 'Endpoint Monitor', icon: Activity }, { label: 'Hébergement', icon: Cloud }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Fonctions membres', icon: Sparkles }, { label: 'Espace communautaire', icon: Sparkles }, { label: 'Support', icon: MessageCircle },
   ]
 
-  const navLabel=(label:string)=>({fr:label,en:({'Accueil':'Home','Explorer':'Explore','Messages':'Messages','Studio créateur':'Creator Studio','Mon profil':'My profile','Communautés':'Communities','Vidéos':'Videos','Reels':'Reels','En direct':'Live','Enregistrés':'Saved','Mon espace':'My space','Fonctions membres':'Member features','Espace communautaire':'Community hub','Support':'Support','Administration':'Administration','Paramètres':'Settings'} as Record<string,string>)[label]||label,ar:({'Accueil':'الرئيسية','Explorer':'استكشف','Messages':'الرسائل','Studio créateur':'استوديو المبدعين','Mon profil':'ملفي الشخصي','Communautés':'المجتمعات','Vidéos':'الفيديوهات','Reels':'مقاطع قصيرة','En direct':'مباشر','Enregistrés':'المحفوظات','Mon espace':'مساحتي','Fonctions membres':'ميزات الأعضاء','Espace communautaire':'مساحة المجتمع','Support':'الدعم','Administration':'الإدارة','Paramètres':'الإعدادات'} as Record<string,string>)[label]||label})[language]
+  const navLabel=(label:string)=>({fr:label,en:({'Accueil':'Home','Explorer':'Explore','Messages':'Messages','Studio créateur':'Creator Studio','Mon profil':'My profile','Communautés':'Communities','Vidéos':'Videos','Reels':'Reels','En direct':'Live','Enregistrés':'Saved','Mon espace':'My space','Fonctions membres':'Member features','Espace communautaire':'Community hub','Support':'Support','API Explorer':'API Explorer','Code Playground':'Code Playground','Bibliothèque de code':'Code library','Endpoint Monitor':'Endpoint Monitor','Hébergement':'Hosting','Administration':'Administration','Paramètres':'Settings'} as Record<string,string>)[label]||label,ar:({'Accueil':'الرئيسية','Explorer':'استكشف','Messages':'الرسائل','Studio créateur':'استوديو المبدعين','Mon profil':'ملفي الشخصي','Communautés':'المجتمعات','Vidéos':'الفيديوهات','Reels':'مقاطع قصيرة','En direct':'مباشر','Enregistrés':'المحفوظات','Mon espace':'مساحتي','Fonctions membres':'ميزات الأعضاء','Espace communautaire':'مساحة المجتمع','Support':'الدعم','API Explorer':'مستكشف API','Code Playground':'ساحة تجربة الكود','Bibliothèque de code':'مكتبة الأكواد','Endpoint Monitor':'مراقبة نقاط النهاية','Hébergement':'الاستضافة','Administration':'الإدارة','Paramètres':'الإعدادات'} as Record<string,string>)[label]||label})[language]
 
   const featureNavKeys:Record<string,string>={'Reels':'reels','En direct':'live_audio','Communautés':'community_spaces'}
   const visibleNavItems=navItems.filter(item=>{const key=featureNavKeys[item.label];return !key||featureFlags[key]!==false})
@@ -1740,6 +1747,11 @@ export default function App() {
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>{setActiveNav('Paramètres');setMobileMenu(false)}}><Settings2 size={19}/><span>{navLabel("Paramètres")}</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
         <main className="feed-column">
+          {activeNav === 'API Explorer' && <section className="dev-workbench"><ApiExplorer /></section>}
+          {activeNav === 'Code Playground' && <section className="dev-workbench"><CodePlayground /></section>}
+          {activeNav === 'Bibliothèque de code' && <section className="dev-workbench"><SnippetLibrary /></section>}
+          {activeNav === 'Endpoint Monitor' && <section className="dev-workbench"><EndpointMonitor /></section>}
+          {activeNav === 'Hébergement' && <section className="dev-workbench"><HostingGuide /></section>}
           {activeNav === "Administration" && canAccessAdmin && <AdminControlCenter userId={user.id} permissions={adminPermissions} superAdmin={isAdmin} onNotice={notify} />}
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
             <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
