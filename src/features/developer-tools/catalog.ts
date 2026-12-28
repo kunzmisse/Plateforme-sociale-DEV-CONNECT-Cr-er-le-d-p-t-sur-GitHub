@@ -1,0 +1,6 @@
+export const apiCatalog = [
+  { id: 'jsonplaceholder', name: 'JSONPlaceholder', category: 'REST · Test', description: 'Une API REST de démonstration pour tester des listes, ressources et opérations CRUD.', url: 'https://jsonplaceholder.typicode.com/posts/1', docs: 'https://jsonplaceholder.typicode.com/guide/', method: 'GET', body: '' },
+  { id: 'dummyjson', name: 'DummyJSON', category: 'REST · Test', description: 'Produits, utilisateurs, recettes et endpoints de test prêts à interroger.', url: 'https://dummyjson.com/products/1', docs: 'https://dummyjson.com/docs', method: 'GET', body: '' },
+  { id: 'github', name: 'GitHub REST API', category: 'Développement', description: 'Consulte les métadonnées publiques de dépôts et les ressources GitHub.', url: 'https://api.github.com/repos/facebook/react', docs: 'https://docs.github.com/en/rest', method: 'GET', body: '' },
+  { id: 'open-meteo', name: 'Open-Meteo', category: 'Données · Météo', description: 'Prévisions et données météorologiques sans clé API pour les usages compatibles.', url: 'https://api.open-meteo.com/v1/forecast?latitude=48.85&longitude=2.35&current=temperature_2m', docs: 'https://open-meteo.com/en/docs', method: 'GET', body: '' },
+] as const
