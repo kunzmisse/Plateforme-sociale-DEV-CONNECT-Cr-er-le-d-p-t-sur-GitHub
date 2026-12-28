@@ -6,18 +6,19 @@ import {
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
-import PersonalSpace from './features/PersonalSpace'
-import AdvancedSpaces from './features/AdvancedSpaces'
-import ProfileDashboard from './features/ProfileDashboard'
-import CreatorStudio from './features/CreatorStudio'
-import CommunityRoles from './features/CommunityRoles'
-import MemberFeatures from './features/MemberFeatures'
-import CommunitySuite from './features/CommunitySuite'
-import AdminControlCenter from './features/AdminControlCenter'
-import PublicLanding from './features/PublicLanding'
 import { translateDocument } from './lib/i18n'
 
 const DeveloperTools = lazy(() => import('./features/DeveloperTools'))
+const PersonalSpace = lazy(() => import('./features/PersonalSpace'))
+const AdvancedSpaces = lazy(() => import('./features/AdvancedSpaces'))
+const ProfileDashboard = lazy(() => import('./features/ProfileDashboard'))
+const CreatorStudio = lazy(() => import('./features/CreatorStudio'))
+const CommunityRoles = lazy(() => import('./features/CommunityRoles'))
+const MemberFeatures = lazy(() => import('./features/MemberFeatures'))
+const CommunitySuite = lazy(() => import('./features/CommunitySuite'))
+const AdminControlCenter = lazy(() => import('./features/AdminControlCenter'))
+const PublicLanding = lazy(() => import('./features/PublicLanding'))
+
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -1713,7 +1714,7 @@ export default function App() {
   const featureNavKeys:Record<string,string>={'Reels':'reels','En direct':'live_audio','Communautés':'community_spaces'}
   const visibleNavItems=navItems.filter(item=>{const key=featureNavKeys[item.label];return !key||featureFlags[key]!==false})
 
-  if (!user && !showAuth) return <PublicLanding language={language} onLanguageChange={setLanguage} onSignup={()=>{setAuthMode('signup');setShowAuth(true)}} onLogin={()=>{setAuthMode('login');setShowAuth(true)}} />
+  if (!user && !showAuth) return <Suspense fallback={<div className="empty-state">Chargement de DEV CONNECT…</div>}><PublicLanding language={language} onLanguageChange={setLanguage} onSignup={()=>{setAuthMode('signup');setShowAuth(true)}} onLogin={()=>{setAuthMode('login');setShowAuth(true)}} /></Suspense>
 
   if (!user) return <div className="app-shell" dir={isRtl?'rtl':'ltr'} lang={language}><header className="topbar"><a className="brand" href="#" onClick={e=>{e.preventDefault();setShowAuth(false)}}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a><label className="landing-language" style={{marginLeft:"auto"}}><span>文</span><select aria-label="Language" value={language} onChange={e=>setLanguage(e.target.value as "fr"|"en"|"ar")}><option value="fr">Français</option><option value="en">English</option><option value="ar">العربية</option></select></label></header><main style={{maxWidth:460,margin:'8vh auto',padding:24}}><section className="composer-card" style={{padding:28}}><button style={{...linkStyle,marginBottom:18}} onClick={()=>setShowAuth(false)}>← Retour à la présentation</button><div className="eyebrow"><Sparkles size={14}/> VOTRE ESPACE CRÉATIF</div><h1>{authMode === 'login' ? 'Content de vous revoir.' : 'Rejoignez DEV CONNECT.'}</h1><p style={{color:'#92847b',fontSize:13}}>Connectez-vous pour publier, suivre des créateurs et échanger.</p>{authMode === 'signup' && <input aria-label="Nom affiché" placeholder="Nom affiché" value={displayName} onChange={e=>setDisplayName(e.target.value)} style={fieldStyle}/>}<input aria-label="E-mail" type="email" placeholder="Adresse e-mail" value={email} onChange={e=>setEmail(e.target.value)} style={fieldStyle}/><input aria-label="Mot de passe" type="password" placeholder="Mot de passe" value={password} onChange={e=>setPassword(e.target.value)} style={fieldStyle}/><button className="publish-button" style={{width:'100%',justifyContent:'center',marginTop:12}} disabled={authBusy} onClick={submitAuth}>{authBusy ? 'Patientez…' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}</button><p style={{fontSize:12,textAlign:'center',marginTop:18}}>{authMode === 'login' ? 'Pas encore de compte ?' : 'Déjà inscrit ?'} <button style={linkStyle} onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'Créer un compte' : 'Se connecter'}</button></p></section>{notice && <div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')}><X size={16}/></button></div>}</main></div>
 
@@ -1743,7 +1744,7 @@ export default function App() {
         </aside>
         <main className="feed-column">
           {activeNav === 'Developer Tools' && <Suspense fallback={<div className="empty-state">Chargement des outils développeurs…</div>}><DeveloperTools /></Suspense>}
-          {activeNav === "Administration" && canAccessAdmin && <AdminControlCenter userId={user.id} permissions={adminPermissions} superAdmin={isAdmin} onNotice={notify} />}
+          {activeNav === "Administration" && canAccessAdmin && <Suspense fallback={<div className="empty-state">Chargement de l’administration…</div>}><AdminControlCenter userId={user.id} permissions={adminPermissions} superAdmin={isAdmin} onNotice={notify} /></Suspense>}
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
             <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
             <section className="right-card broadcast-card" style={{padding:20}}><div className="section-heading"><div><strong>Message à tous les membres</strong><span>Envoie une annonce qui apparaîtra dans leur cloche de notifications.</span></div><Bell size={20}/></div><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} placeholder="Titre de la notification" maxLength={120} style={fieldStyle}/><textarea value={announcementMessage} onChange={e=>setAnnouncementMessage(e.target.value)} placeholder="Écris ton message pour toute la communauté…" maxLength={2000} rows={4} style={{...fieldStyle,resize:'vertical'}}/><button className="publish-button" onClick={sendAnnouncement} disabled={announcementBusy||announcementTitle.trim().length<3||!announcementMessage.trim()}>{announcementBusy?'Envoi…':'Envoyer à tout le monde'}</button></section>
@@ -1913,7 +1914,7 @@ export default function App() {
     </div>
   </div>}
 </section>}
-          {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div className="live-create-form" style={{display:'grid',gap:12,margin:'20px 0 24px'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><div key={p.id} className="dc-community-post-row"><p>{p.body}</p>{(p.user_id===user.id||activeCommunityRole==='moderator'||activeCommunityRole==='owner')&&<button className="follow-button" onClick={()=>void deleteCommunityPost(p.id)}>Supprimer</button>}</div>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div><CommunityRoles communityId={activeCommunity} ownerId={communities.find(c=>c.id===activeCommunity)?.owner_id||''} userId={user.id} onNotice={notify}/></div>}</section>}
+          {activeNav === 'Communautés' && <section className="right-card" style={{padding:20,marginBottom:20}}><div className="eyebrow">GROUPES ET CENTRES D’INTÉRÊT</div><h1>Communautés <span>DEV CONNECT.</span></h1><div className="live-create-form" style={{display:'grid',gap:12,margin:'20px 0 24px'}}><input value={newCommunityName} onChange={e=>setNewCommunityName(e.target.value)} placeholder="Nom de la communauté" style={fieldStyle}/><input value={newCommunityDescription} onChange={e=>setNewCommunityDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><button className="publish-button" onClick={createCommunity}>Créer une communauté</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>{communities.map(c=><div key={c.id} style={{border:'1px solid #eee',borderRadius:12,padding:14}}><strong>{c.name}</strong><p style={{fontSize:12,color:'#92847b'}}>{c.description||'Aucune description'} · {c.members} membre(s)</p><button className="follow-button" onClick={()=>joinCommunity(c.id,c.joined)}>{c.joined?'Quitter':'Rejoindre'}</button>{c.joined&&<button className="follow-button" style={{marginLeft:8}} onClick={()=>{setActiveCommunity(c.id);void loadCommunityPosts(c.id)}}>Ouvrir</button>}</div>)}</div>{activeCommunity&&<div style={{marginTop:18,borderTop:'1px solid #eee',paddingTop:14}}><strong>Publications de la communauté</strong><div style={{maxHeight:280,overflowY:'auto'}}>{communityPosts.map(p=><div key={p.id} className="dc-community-post-row"><p>{p.body}</p>{(p.user_id===user.id||activeCommunityRole==='moderator'||activeCommunityRole==='owner')&&<button className="follow-button" onClick={()=>void deleteCommunityPost(p.id)}>Supprimer</button>}</div>)}</div><div style={{display:'flex',gap:8}}><input value={communityDraft} onChange={e=>setCommunityDraft(e.target.value)} placeholder="Écrire dans la communauté…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={sendCommunityPost}>Publier</button></div><Suspense fallback={<p className="subtle">Chargement des rôles…</p>}><CommunityRoles communityId={activeCommunity} ownerId={communities.find(c=>c.id===activeCommunity)?.owner_id||''} userId={user.id} onNotice={notify}/></Suspense></div>}</section>}
           {activeNav === 'Communautés' && <section className="right-card" style={{padding:18,marginBottom:20}}><div className="section-heading"><div><strong>Événements de tes communautés</strong><span>Créer un événement et gérer tes inscriptions</span></div></div>{communities.filter(c=>c.joined).map(c=><div key={c.id} style={{padding:12,border:'1px solid #eee',borderRadius:10,marginTop:10}}><strong>{c.name}</strong><input value={eventTitle} onChange={e=>setEventTitle(e.target.value)} placeholder="Titre de l’événement" style={fieldStyle}/><input value={eventDescription} onChange={e=>setEventDescription(e.target.value)} placeholder="Description" style={fieldStyle}/><input value={eventLocation} onChange={e=>setEventLocation(e.target.value)} placeholder="Lieu (facultatif)" style={fieldStyle}/><input type="datetime-local" value={eventStartsAt} onChange={e=>setEventStartsAt(e.target.value)} style={fieldStyle}/><button className="publish-button" onClick={()=>void createCommunityEvent(c.id)}>Créer un événement</button></div>)}{communityEvents.map(event=><div key={event.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong>{event.title}</strong><p style={{fontSize:12,color:'#92847b'}}>{new Date(event.starts_at).toLocaleString('fr-FR')} · {event.location||'Lieu à confirmer'}</p><p style={{fontSize:12}}>{event.description}</p><button className="follow-button" style={{width:'auto',padding:'6px 12px'}} onClick={()=>void toggleEventRsvp(event.id)}>{eventRsvps.includes(event.id)?'Ne plus participer':'Je participe'}</button></div>)}</section>}
           {activeNav === 'Support' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><MessageCircle size={14}/> CENTRE D'AIDE</div><h1>Support <span>DEV CONNECT.</span></h1>
@@ -1926,10 +1927,10 @@ export default function App() {
             {myTickets.length===0?<p style={{fontSize:12,color:'#92847b'}}>Aucune demande envoyée pour le moment.</p>:myTickets.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #eee'}}><strong style={{fontSize:13}}>{t.subject}</strong><div style={{fontSize:11,color:'#92847b'}}>{t.category} · {t.status} · {new Date(t.created_at).toLocaleString('fr-FR')}</div><p style={{fontSize:12,margin:'6px 0'}}>{t.message}</p>{t.admin_reply&&<p style={{fontSize:12,background:'#f5f0eb',padding:10,borderRadius:8}}>Réponse du support : {t.admin_reply}</p>}</div>)}
           </section>}
           {reportTarget && <div style={{position:'fixed',inset:0,background:'rgba(20,15,12,.55)',zIndex:1000,display:'grid',placeItems:'center',padding:18}}><section className="right-card" style={{width:'min(100%,480px)',padding:22}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Signaler {reportTarget.name}</strong><button className="icon-button" onClick={()=>setReportTarget(null)}><X size={18}/></button></div><p style={{fontSize:12,color:'#92847b'}}>Le signalement sera examiné par l'équipe de modération et restera confidentiel.</p><label style={{display:'block',fontSize:12}}>Motif<select value={reportReason} onChange={e=>setReportReason(e.target.value)} style={fieldStyle}><option value="harassment">Harcèlement</option><option value="spam">Spam</option><option value="impersonation">Usurpation d'identité</option><option value="inappropriate">Contenu inapproprié</option><option value="scam">Arnaque ou tromperie</option><option value="other">Autre</option></select></label><label style={{display:'block',fontSize:12,marginTop:10}}>Détails (facultatif)<textarea value={reportDetails} onChange={e=>setReportDetails(e.target.value)} maxLength={2000} rows={4} style={{...fieldStyle,minHeight:90}} placeholder="Décris brièvement le problème…"/></label><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:12}}><button className="follow-button" onClick={()=>setReportTarget(null)}>Annuler</button><button className="publish-button" disabled={reportBusy} onClick={submitAccountReport}>{reportBusy?'Envoi…':'Envoyer le signalement'}</button></div></section></div>}
-          {activeNav === 'Fonctions membres' && <MemberFeatures userId={user.id} onlineUserIds={onlineUserIds} isAdmin={isAdmin} onNavigate={setActiveNav} onNotice={notify} />}
-           {activeNav === 'Espace communautaire' && <CommunitySuite userId={user.id} onNavigate={setActiveNav} onNotice={notify} />}
-          {activeNav === 'Studio créateur' && <CreatorStudio userId={user.id} onNotice={notify} />}
-          {activeNav === 'Mon profil' && <ProfileDashboard
+          {activeNav === 'Fonctions membres' && <Suspense fallback={<div className="empty-state">Chargement des fonctions membres…</div>}><MemberFeatures userId={user.id} onlineUserIds={onlineUserIds} isAdmin={isAdmin} onNavigate={setActiveNav} onNotice={notify} /></Suspense>}
+           {activeNav === 'Espace communautaire' && <Suspense fallback={<div className="empty-state">Chargement de l’espace communautaire…</div>}><CommunitySuite userId={user.id} onNavigate={setActiveNav} onNotice={notify} /></Suspense>}
+          {activeNav === 'Studio créateur' && <Suspense fallback={<div className="empty-state">Chargement du studio…</div>}><CreatorStudio userId={user.id} onNotice={notify} /></Suspense>}
+          {activeNav === 'Mon profil' && <Suspense fallback={<div className="empty-state">Chargement du profil…</div>}><ProfileDashboard
             userId={user.id}
             profileId={viewedProfileId||user.id}
             ownProfile={profile}
@@ -1937,8 +1938,8 @@ export default function App() {
             onNavigate={setActiveNav}
             onEdit={()=>setActiveNav('Paramètres')}
             onNotice={notify}
-          />}
-          {activeNav === 'Mon espace' && <PersonalSpace
+          /></Suspense>}
+          {activeNav === 'Mon espace' && <Suspense fallback={<div className="empty-state">Chargement de ton espace…</div>}><PersonalSpace
             onNavigate={(page) => {
               if (page === 'Notifications') { setShowNotifications(true); void loadNotifications(); return }
               if (page === 'Confidentialité') { setActiveNav('Paramètres'); return }
@@ -1953,8 +1954,8 @@ export default function App() {
               following: following.length,
               saved: savedPostIds.length
             }}
-          />}
-          {['Profil avancé','Découverte avancée','Collections','Notifications avancées','Confidentialité avancée','Création avancée','Mon activité'].includes(activeNav) && <AdvancedSpaces page={activeNav} userId={user.id} onNavigate={setActiveNav} />}
+          /></Suspense>}
+          {['Profil avancé','Découverte avancée','Collections','Notifications avancées','Confidentialité avancée','Création avancée','Mon activité'].includes(activeNav) && <Suspense fallback={<div className="empty-state">Chargement de l’espace…</div>}><AdvancedSpaces page={activeNav} userId={user.id} onNavigate={setActiveNav} /></Suspense>}
           {activeNav === 'Paramètres' && <section className="right-card" style={{padding:20,marginBottom:20}}>
             <div className="eyebrow"><Settings2 size={14}/> PARAMÈTRES DU PROFIL</div>
             <section className="appearance-settings">
