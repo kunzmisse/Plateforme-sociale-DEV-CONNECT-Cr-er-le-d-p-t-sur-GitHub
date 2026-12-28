@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal, BarChart3,
   Play, Plus, Search, Send, Settings2, Sparkles, Users, Video,
@@ -15,8 +15,9 @@ import MemberFeatures from './features/MemberFeatures'
 import CommunitySuite from './features/CommunitySuite'
 import AdminControlCenter from './features/AdminControlCenter'
 import PublicLanding from './features/PublicLanding'
-import DeveloperTools from './features/DeveloperTools'
 import { translateDocument } from './lib/i18n'
+
+const DeveloperTools = lazy(() => import('./features/DeveloperTools'))
 
 type Profile = { id: string; username: string | null; display_name: string; bio?: string; avatar_path?: string | null }
 type Post = {
@@ -1741,7 +1742,7 @@ export default function App() {
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>{setActiveNav('Paramètres');setMobileMenu(false)}}><Settings2 size={19}/><span>{navLabel("Paramètres")}</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
         <main className="feed-column">
-          {activeNav === 'Developer Tools' && <DeveloperTools />}
+          {activeNav === 'Developer Tools' && <Suspense fallback={<div className="empty-state">Chargement des outils développeurs…</div>}><DeveloperTools /></Suspense>}
           {activeNav === "Administration" && canAccessAdmin && <AdminControlCenter userId={user.id} permissions={adminPermissions} superAdmin={isAdmin} onNotice={notify} />}
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
             <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
