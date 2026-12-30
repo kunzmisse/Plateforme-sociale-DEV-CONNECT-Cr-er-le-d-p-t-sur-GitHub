@@ -339,3 +339,247 @@ textarea { line-height: 1.55; }
   .post-actions { gap: 6px !important; }
   .post-actions > button { font-size: 10px !important; }
 }
+
+
+/* Harmonisation globale mobile : respiration entre toutes les zones de l'application */
+@media (max-width: 760px) {
+  :root {
+    --dc-mobile-gutter: 14px;
+    --dc-mobile-gap: 14px;
+    --dc-mobile-card-pad: 16px;
+  }
+
+  .layout {
+    padding-left: var(--dc-mobile-gutter) !important;
+    padding-right: var(--dc-mobile-gutter) !important;
+  }
+
+  /* Espacement des panneaux et sections sans modifier leur ordre */
+  .feed-column,
+  .messages-page,
+  .reels-page,
+  .dc-advanced-page,
+  .dc-member-features,
+  .dc-profile-dashboard,
+  .dc-studio-page,
+  .dc-community-roles,
+  .dc-studio-panel,
+  .dc-feature-create,
+  .dc-profile-toolbar {
+    min-width: 0;
+    gap: var(--dc-mobile-gap);
+  }
+
+  .feed-column > *,
+  .messages-page > *,
+  .reels-page > *,
+  .dc-advanced-page > *,
+  .dc-member-features > *,
+  .dc-profile-dashboard > *,
+  .dc-studio-page > *,
+  .dc-community-roles > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .stories-card,
+  .composer-card,
+  .post-card,
+  .right-card,
+  .dc-studio-panel,
+  .live-room-card,
+  .live-participant-card,
+  .dc-feature-card,
+  .dc-profile-card,
+  .dc-community-card,
+  .dc-member-card {
+    box-sizing: border-box;
+    margin-bottom: 4px;
+  }
+
+  /* Titres, descriptions et contenus gardent de l'air */
+  .dc-studio-panel-head,
+  .dc-row-between,
+  .dc-profile-toolbar,
+  .dc-feature-tabs,
+  .dc-profile-tabs,
+  .dc-collection-row,
+  .dc-activity-row,
+  .dc-feature-row,
+  .dc-community-role-row,
+  .dc-community-post-row {
+    min-width: 0;
+    gap: 12px;
+  }
+
+  .dc-studio-panel-head,
+  .dc-row-between,
+  .dc-profile-toolbar {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .dc-feature-tabs,
+  .dc-profile-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 9px;
+    column-gap: 9px;
+    padding: 4px 0 8px;
+  }
+
+  /* Boutons et commandes : séparation, zones tactiles confortables */
+  .feed-column button,
+  .messages-page button,
+  .reels-page button,
+  .dc-advanced-page button,
+  .dc-member-features button,
+  .dc-profile-dashboard button,
+  .dc-studio-page button,
+  .dc-community-roles button {
+    max-width: 100%;
+    line-height: 1.35;
+  }
+
+  .composer-tools,
+  .post-actions,
+  .dc-message-tools,
+  .chat-call-actions,
+  .live-controls,
+  .dc-profile-toolbar,
+  .dc-studio-panel-head,
+  .dc-feature-actions,
+  .dc-community-actions {
+    row-gap: 10px;
+    column-gap: 10px;
+  }
+
+  /* Formulaires : champs sur toute la largeur et champs bien séparés */
+  .live-create-form,
+  .dc-feature-create,
+  .dc-studio-form,
+  .dc-profile-form,
+  .dc-community-form {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    width: 100%;
+  }
+
+  .live-create-form label,
+  .dc-feature-create label,
+  .dc-studio-form label,
+  .dc-profile-form label,
+  .dc-community-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .live-create-form input,
+  .live-create-form textarea,
+  .live-create-form select,
+  .dc-feature-create input,
+  .dc-feature-create textarea,
+  .dc-feature-create select,
+  .dc-studio-form input,
+  .dc-studio-form textarea,
+  .dc-studio-form select,
+  .dc-profile-form input,
+  .dc-profile-form textarea,
+  .dc-profile-form select,
+  .dc-community-form input,
+  .dc-community-form textarea,
+  .dc-community-form select {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 11px 13px;
+  }
+
+  /* Messagerie et appels : les commandes ne se chevauchent pas */
+  .messages-workspace,
+  .messages-sidebar,
+  .messages-chat-panel,
+  .messages-composer {
+    gap: 12px;
+  }
+
+  .messages-composer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 10px;
+  }
+
+  .messages-composer input,
+  .messages-composer textarea {
+    min-width: 0;
+    flex: 1 1 160px;
+  }
+
+  .dc-message-tools {
+    margin-top: 12px;
+    padding-top: 4px;
+  }
+
+  /* Lignes de données : retour à la ligne plutôt que compression */
+  .dc-collection-row,
+  .dc-activity-row,
+  .dc-feature-row,
+  .dc-community-role-row,
+  .dc-community-post-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding-block: 12px;
+  }
+
+  .dc-collection-row > *,
+  .dc-activity-row > *,
+  .dc-feature-row > *,
+  .dc-community-role-row > *,
+  .dc-community-post-row > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Images, avatars et textes restent contenus dans la largeur du téléphone */
+  .post-copy,
+  .dc-community-post-row p,
+  .dc-studio-panel p,
+  .dc-profile-dashboard p {
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  .post-head,
+  .post-author,
+  .message-header,
+  .chat-header {
+    min-width: 0;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 390px) {
+  :root {
+    --dc-mobile-gutter: 10px;
+    --dc-mobile-gap: 12px;
+    --dc-mobile-card-pad: 14px;
+  }
+
+  .layout { padding-left: 10px !important; padding-right: 10px !important; }
+  .stories-card, .composer-card, .post-card, .right-card,
+  .dc-studio-panel, .live-room-card, .live-participant-card {
+    padding: var(--dc-mobile-card-pad);
+  }
+
+  .dc-feature-tabs button,
+  .dc-profile-tabs button {
+    min-height: 42px;
+    padding: 9px 11px;
+  }
+}
