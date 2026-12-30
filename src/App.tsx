@@ -1642,13 +1642,6 @@ export default function App() {
     return ()=>{observer.disconnect();videos.forEach(video=>video.pause())}
   },[activeNav,posts.length,reelMode,query])
 
-  useEffect(() => {
-    if (!activeConversation || activeNav !== 'Messages') return
-    void loadDirectMessages(activeConversation)
-    const timer = window.setInterval(() => { void loadDirectMessages(activeConversation) }, 4000)
-    return () => window.clearInterval(timer)
-  }, [activeConversation, activeNav])
-
   useEffect(() => () => {
     localLiveStreamRef.current?.getTracks().forEach(track => track.stop())
     peerConnections.current.forEach(pc => pc.close())
@@ -1808,7 +1801,7 @@ export default function App() {
     </div>
   </header>
 
-  <div className="messages-workspace">
+  <div className={`messages-workspace ${activeConversation ? 'conversation-open' : ''}`}>
     <aside className="messages-sidebar">
       <section className="messages-side-section">
         <div className="messages-section-heading"><strong>Membres</strong><span>{peopleDirectory.length}</span></div>
@@ -2061,7 +2054,7 @@ export default function App() {
         </section>
       </div>}
       {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Fermer"><X size={16}/></button></div>}
-      <nav className="mobile-bottom-nav">{[{icon:Home,label:'Accueil'},{icon:Compass,label:'Explorer'},{icon:Plus,label:'Créer'},{icon:MessageCircle,label:'Messages'},{icon:Users,label:'Communautés'}].map(({icon:Icon,label})=><button key={label} className={activeNav===label?'active':''} onClick={()=>{if(label==='Créer'){setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}else setActiveNav(label)}}><Icon size={20}/><span>{label}</span></button>)}</nav>
+      <nav className="mobile-bottom-nav">{[{icon:Home,label:'Accueil'},{icon:Compass,label:'Explorer'},{icon:Plus,label:'Créer'},{icon:Video,label:'Reels'},{icon:MessageCircle,label:'Messages'}].map(({icon:Icon,label})=><button key={label} className={activeNav===label?'active':''} onClick={()=>{if(label==='Créer'){setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}else setActiveNav(label)}}><Icon size={20}/><span>{label}</span></button>)}</nav>
       </Suspense>
     </div>
   )
