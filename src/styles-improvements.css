@@ -139,3 +139,106 @@ textarea { line-height: 1.55; }
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Menus de publication : boutons séparés et faciles à lire */
+.post-menu-actions {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 12px;
+  padding: 14px;
+  border: 1px solid var(--line, #f0e5dc);
+  border-radius: 14px;
+  background: #fffaf6;
+}
+.post-menu-actions .follow-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  flex: 1 1 150px;
+  padding: 10px 14px;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: center;
+  border: 1px solid #f0dfd2;
+  border-radius: 10px;
+  background: #fff;
+}
+.post-menu-actions .follow-button:hover {
+  background: #fff1e6;
+  border-color: #efc8aa;
+}
+.dc-message-tools {
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+}
+.dc-message-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid #f0e5dc;
+  border-radius: 11px;
+  background: #fffdfa;
+  font-size: 16px;
+  line-height: 1;
+}
+.dc-message-tools button:first-child {
+  min-width: 82px;
+  padding-inline: 12px;
+  font-size: 11px;
+}
+.dc-message-tools button.active {
+  background: #ffead8;
+  border-color: #f0c7a6;
+}
+.chat-call-actions {
+  gap: 12px;
+}
+.chat-call-button {
+  min-height: 42px;
+  padding: 10px 15px;
+  border-radius: 11px;
+  gap: 9px;
+}
+.chat-call-button > span:first-child {
+  min-width: 20px;
+  font-size: 17px;
+}
+@media (max-width: 760px) {
+  .post-menu-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    margin-top: 12px;
+    padding: 12px;
+  }
+  .post-menu-actions .follow-button {
+    width: 100%;
+    min-height: 44px;
+    justify-content: flex-start;
+    padding-inline: 14px;
+    text-align: left;
+  }
+  .dc-message-tools {
+    gap: 8px;
+  }
+  .dc-message-tools button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .chat-call-actions {
+    width: 100%;
+    gap: 10px;
+  }
+  .chat-call-button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
