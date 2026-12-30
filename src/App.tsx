@@ -1,25 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal, BarChart3,
   Play, Plus, Search, Send, Settings2, Sparkles, Users, Video,
-  X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck, UserRound, Moon, Sun, Code2, Activity, Cloud
+  X, Heart, Hash, Menu, Radio, Globe2, LogOut, ShieldCheck, UserRound, Moon, Sun
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
-import PersonalSpace from './features/PersonalSpace'
-import AdvancedSpaces from './features/AdvancedSpaces'
-import ProfileDashboard from './features/ProfileDashboard'
-import CreatorStudio from './features/CreatorStudio'
-import ApiExplorer from './features/developer-tools/components/ApiExplorer'
-import CodePlayground from './features/developer-tools/components/CodePlayground'
-import EndpointMonitor from './features/developer-tools/components/EndpointMonitor'
-import HostingGuide from './features/developer-tools/components/HostingGuide'
-import SnippetLibrary from './features/developer-tools/components/SnippetLibrary'
-import './features/developer-tools/developer-tools.css'
-import CommunityRoles from './features/CommunityRoles'
-import MemberFeatures from './features/MemberFeatures'
-import CommunitySuite from './features/CommunitySuite'
-import AdminControlCenter from './features/AdminControlCenter'
+const PersonalSpace = lazy(() => import('./features/PersonalSpace'))
+const AdvancedSpaces = lazy(() => import('./features/AdvancedSpaces'))
+const ProfileDashboard = lazy(() => import('./features/ProfileDashboard'))
+const CreatorStudio = lazy(() => import('./features/CreatorStudio'))
+const CommunityRoles = lazy(() => import('./features/CommunityRoles'))
+const MemberFeatures = lazy(() => import('./features/MemberFeatures'))
+const CommunitySuite = lazy(() => import('./features/CommunitySuite'))
+const AdminControlCenter = lazy(() => import('./features/AdminControlCenter'))
 import PublicLanding from './features/PublicLanding'
 import { translateDocument } from './lib/i18n'
 
@@ -701,17 +695,21 @@ export default function App() {
       .select('id,user_id,media_path,caption,created_at,expires_at')
       .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: true })
-      .limit(300)
+      .limit(100)
     if (error) { notify('Chargement des stories impossible : ' + error.message); return }
     const rows = data ?? []
     const ids = [...new Set(rows.map(row => row.user_id))]
     const { data: profiles } = ids.length
       ? await supabase.from('dc_profiles').select('id,username,display_name,avatar_path').in('id', ids)
       : { data: [] as Profile[] }
-    const built: Story[] = await Promise.all(rows.map(async row => {
-      const { data: signed } = await supabase!.storage.from('dev-connect-stories').createSignedUrl(row.media_path, 3600)
-      return { ...row, profile: (profiles ?? []).find(p => p.id === row.user_id) as Profile | undefined, mediaUrl: signed?.signedUrl }
-    }))
+    const built: Story[] = []
+    for (let index = 0; index < rows.length; index += 8) {
+      const batch = await Promise.all(rows.slice(index, index + 8).map(async row => {
+        const { data: signed } = await supabase!.storage.from('dev-connect-stories').createSignedUrl(row.media_path, 3600)
+        return { ...row, profile: (profiles ?? []).find(p => p.id === row.user_id) as Profile | undefined, mediaUrl: signed?.signedUrl }
+      }))
+      built.push(...batch)
+    }
     setStories(built.filter(story => !!story.mediaUrl))
   }
 
@@ -1644,13 +1642,6 @@ export default function App() {
     return ()=>{observer.disconnect();videos.forEach(video=>video.pause())}
   },[activeNav,posts.length,reelMode,query])
 
-  useEffect(() => {
-    if (!activeConversation || activeNav !== 'Messages') return
-    void loadDirectMessages(activeConversation)
-    const timer = window.setInterval(() => { void loadDirectMessages(activeConversation) }, 4000)
-    return () => window.clearInterval(timer)
-  }, [activeConversation, activeNav])
-
   useEffect(() => () => {
     localLiveStreamRef.current?.getTracks().forEach(track => track.stop())
     peerConnections.current.forEach(pc => pc.close())
@@ -1665,7 +1656,7 @@ export default function App() {
   useEffect(() => {
     if (!activeLiveRoom || activeNav !== 'En direct') return
     void loadLiveMessages(activeLiveRoom)
-    const timer = window.setInterval(() => { void loadLiveMessages(activeLiveRoom) }, 3000)
+    const timer = window.setInterval(() => { void loadLiveMessages(activeLiveRoom) }, 8000)
     return () => window.clearInterval(timer)
   }, [activeLiveRoom, activeNav])
 
@@ -1709,11 +1700,10 @@ export default function App() {
   const navItems = [
     { label: 'Accueil', icon: Home }, { label: 'Explorer', icon: Compass },
     { label: 'Messages', icon: MessageCircle }, { label: 'Studio créateur', icon: BarChart3 }, { label: 'Mon profil', icon: Users }, { label: 'Communautés', icon: Users },
-    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video },
-    { label: 'API Explorer', icon: Search }, { label: 'Code Playground', icon: Code2 }, { label: 'Bibliothèque de code', icon: Bookmark }, { label: 'Endpoint Monitor', icon: Activity }, { label: 'Hébergement', icon: Cloud }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Fonctions membres', icon: Sparkles }, { label: 'Espace communautaire', icon: Sparkles }, { label: 'Support', icon: MessageCircle },
+    { label: 'Vidéos', icon: Play }, { label: 'Reels', icon: Video }, { label: 'En direct', icon: Radio }, { label: 'Enregistrés', icon: Bookmark }, { label: 'Mon espace', icon: UserRound }, { label: 'Fonctions membres', icon: Sparkles }, { label: 'Espace communautaire', icon: Sparkles }, { label: 'Support', icon: MessageCircle },
   ]
 
-  const navLabel=(label:string)=>({fr:label,en:({'Accueil':'Home','Explorer':'Explore','Messages':'Messages','Studio créateur':'Creator Studio','Mon profil':'My profile','Communautés':'Communities','Vidéos':'Videos','Reels':'Reels','En direct':'Live','Enregistrés':'Saved','Mon espace':'My space','Fonctions membres':'Member features','Espace communautaire':'Community hub','Support':'Support','API Explorer':'API Explorer','Code Playground':'Code Playground','Bibliothèque de code':'Code library','Endpoint Monitor':'Endpoint Monitor','Hébergement':'Hosting','Administration':'Administration','Paramètres':'Settings'} as Record<string,string>)[label]||label,ar:({'Accueil':'الرئيسية','Explorer':'استكشف','Messages':'الرسائل','Studio créateur':'استوديو المبدعين','Mon profil':'ملفي الشخصي','Communautés':'المجتمعات','Vidéos':'الفيديوهات','Reels':'مقاطع قصيرة','En direct':'مباشر','Enregistrés':'المحفوظات','Mon espace':'مساحتي','Fonctions membres':'ميزات الأعضاء','Espace communautaire':'مساحة المجتمع','Support':'الدعم','API Explorer':'مستكشف API','Code Playground':'ساحة تجربة الكود','Bibliothèque de code':'مكتبة الأكواد','Endpoint Monitor':'مراقبة نقاط النهاية','Hébergement':'الاستضافة','Administration':'الإدارة','Paramètres':'الإعدادات'} as Record<string,string>)[label]||label})[language]
+  const navLabel=(label:string)=>({fr:label,en:({'Accueil':'Home','Explorer':'Explore','Messages':'Messages','Studio créateur':'Creator Studio','Mon profil':'My profile','Communautés':'Communities','Vidéos':'Videos','Reels':'Reels','En direct':'Live','Enregistrés':'Saved','Mon espace':'My space','Fonctions membres':'Member features','Espace communautaire':'Community hub','Support':'Support','Administration':'Administration','Paramètres':'Settings'} as Record<string,string>)[label]||label,ar:({'Accueil':'الرئيسية','Explorer':'استكشف','Messages':'الرسائل','Studio créateur':'استوديو المبدعين','Mon profil':'ملفي الشخصي','Communautés':'المجتمعات','Vidéos':'الفيديوهات','Reels':'مقاطع قصيرة','En direct':'مباشر','Enregistrés':'المحفوظات','Mon espace':'مساحتي','Fonctions membres':'ميزات الأعضاء','Espace communautaire':'مساحة المجتمع','Support':'الدعم','Administration':'الإدارة','Paramètres':'الإعدادات'} as Record<string,string>)[label]||label})[language]
 
   const featureNavKeys:Record<string,string>={'Reels':'reels','En direct':'live_audio','Communautés':'community_spaces'}
   const visibleNavItems=navItems.filter(item=>{const key=featureNavKeys[item.label];return !key||featureFlags[key]!==false})
@@ -1726,6 +1716,7 @@ export default function App() {
 
   return (
     <div className="app-shell" dir={isRtl?'rtl':'ltr'} lang={language}>
+      <Suspense fallback={<div className="dc-app-loading" role="status" aria-live="polite">Chargement de DEV CONNECT…</div>}>
       <header className="topbar">
         <button className="mobile-menu icon-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Ouvrir le menu"><Menu size={21} /></button>
         <a className="brand" href="#" onClick={() => setActiveNav('Accueil')}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a>
@@ -1747,11 +1738,6 @@ export default function App() {
           <div className="sidebar-bottom"><button className="nav-item" onClick={()=>{setActiveNav('Paramètres');setMobileMenu(false)}}><Settings2 size={19}/><span>{navLabel("Paramètres")}</span></button><div className="sidebar-promo"><Sparkles size={18}/><strong>Les idées grandissent ensemble.</strong><p>Un espace pour partager, apprendre et créer.</p><span>DEV CONNECT · 2026</span></div></div>
         </aside>
         <main className="feed-column">
-          {activeNav === 'API Explorer' && <section className="dev-workbench"><ApiExplorer /></section>}
-          {activeNav === 'Code Playground' && <section className="dev-workbench"><CodePlayground /></section>}
-          {activeNav === 'Bibliothèque de code' && <section className="dev-workbench"><SnippetLibrary /></section>}
-          {activeNav === 'Endpoint Monitor' && <section className="dev-workbench"><EndpointMonitor /></section>}
-          {activeNav === 'Hébergement' && <section className="dev-workbench"><HostingGuide /></section>}
           {activeNav === "Administration" && canAccessAdmin && <AdminControlCenter userId={user.id} permissions={adminPermissions} superAdmin={isAdmin} onNotice={notify} />}
           {activeNav === "Administration" && isAdmin && <section style={{display:"grid",gap:18,marginBottom:24}}>
             <div className="welcome-row"><div><div className="eyebrow"><ShieldCheck size={14}/> ESPACE SÉCURISÉ</div><h1>Administration <span>DEV CONNECT.</span></h1><p>Gestion, statistiques et modération de la plateforme.</p></div><button className="filter-button" onClick={()=>{setActiveNav("Accueil");window.setTimeout(()=>setActiveNav("Administration"),80)}}>Actualiser</button></div>
@@ -1798,14 +1784,14 @@ export default function App() {
           <div className="feed-tabs"><button className="selected" onClick={()=>setFeedMode(m=>m==='recent'?'popular':'recent')}>{feedMode==='popular'?'Les plus aimées':'Publications récentes'} <i/></button></div>
           <div className="posts-list">{orderedVisiblePosts.length===0?<div className="empty-state">{activeNav === 'Enregistrés' ? 'Aucun favori pour le moment.' : 'Aucune publication pour le moment. Soyez le premier à partager une idée.'}</div>:orderedVisiblePosts.map(post=><article className="post-card" key={post.id}>
             <div className="post-head"><Avatar initials={(post.profile?.display_name || 'DC').slice(0,2).toUpperCase()} tone="blue"/><div className="post-author" role="button" tabIndex={0} onClick={()=>{setViewedProfileId(post.user_id);setActiveNav("Mon profil")}}><strong>{post.profile?.display_name || 'Membre DEV CONNECT'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge" title="Profil vérifié">✓</span>}</strong><span>{post.profile?.username ? '@'+post.profile.username+' · ' : ''}{new Date(post.created_at).toLocaleString('fr-FR')}</span></div><button className="icon-button subtle more-button" onClick={()=>setOpenPostMenu(openPostMenu===post.id?null:post.id)}><MoreHorizontal size={20}/></button></div>
-            {openPostMenu===post.id&&<div style={{display:'flex',gap:8,padding:'8px 18px',flexWrap:'wrap'}}><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{isVerified&&post.user_id===user.id&&<button className="follow-button" onClick={()=>void togglePinnedPost(post)}>{pinnedPostIds.includes(post.id)?'Désépingler':'Épingler sur mon profil'}</button>}{<button className="follow-button" onClick={()=>void toggleRepost(post)}>Reposter</button>}{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
+            {openPostMenu===post.id&&<div className="post-menu-actions"><button className="follow-button" onClick={()=>sharePost(post)}>Partager le lien</button>{isVerified&&post.user_id===user.id&&<button className="follow-button" onClick={()=>void togglePinnedPost(post)}>{pinnedPostIds.includes(post.id)?'Désépingler':'Épingler sur mon profil'}</button>}{<button className="follow-button" onClick={()=>void toggleRepost(post)}>Reposter</button>}{post.user_id!==user.id&&<button className="follow-button" style={{color:'#a65b20'}} onClick={()=>{setReportTarget({id:post.user_id,name:post.profile?.display_name||'ce membre'});setOpenPostMenu(null)}}>Signaler ce compte</button>}{(post.user_id===user.id||isAdmin)&&<button className="follow-button" style={{color:'#b33'}} onClick={()=>deleteOwnPost(post)}>Supprimer</button>}</div>}
             {pinnedPostIds.includes(post.id)&&<span className="pinned-label">Publication épinglée</span>}{post.caption && <p className="post-copy">{post.caption}</p>}
             {post.mediaUrl && (post.media_type==='video'?<video className="post-image" src={post.mediaUrl} controls playsInline/>:<img className="post-image" src={post.mediaUrl} alt="Média publié"/> )}
             <div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18} fill={post.liked?'currentColor':'none'}/> {post.likes}</button><button onClick={()=>commentsFor===post.id?setCommentsFor(null):loadComments(post.id)}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button><button aria-label={post.saved?'Retirer des favoris':'Ajouter aux favoris'} className={post.saved?'save-action saved':'save-action'} onClick={()=>toggleSaved(post)}><Bookmark size={18} fill={post.saved?'currentColor':'none'}/></button></div>
             {commentsFor===post.id && <div style={{padding:'0 18px 16px'}}>{(comments[post.id]??[]).map(c=><p key={c.id} style={{fontSize:12,margin:'8px 0'}}>{c.body}</p>)}<div style={{display:'flex',gap:8}}><input value={commentDrafts[post.id]??''} onChange={e=>setCommentDrafts(v=>({...v,[post.id]:e.target.value}))} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={()=>addComment(post.id)}>Envoyer</button></div></div>}
           </article>)}</div>
           <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
-          {activeNav === 'Reels' && <section className="reels-page"><div className="welcome-row"><div><div className="eyebrow"><Video size={14}/> VIDÉOS COURTES</div><h1>Reels <span>DEV CONNECT.</span></h1><p>Découvre les vidéos de la communauté.</p></div><select className="filter-button" value={reelMode} onChange={e=>setReelMode(e.target.value as 'for-you'|'following'|'popular')}><option value="for-you">Pour toi</option><option value="following">Abonnements</option><option value="popular">Populaires</option></select></div><div className="dc-reel-topics">{['design','créativité','musique','développement','photographie'].map(tag=><button key={tag} onClick={()=>setQuery(tag)}>#{tag}</button>)}</div><section className="dc-reel-drafts"><div><strong>Préparer un Reel</strong><p>Enregistre une légende ici, puis reprends-la lorsque tu ajoutes ta vidéo.</p></div><textarea value={reelDraftCaption} onChange={e=>setReelDraftCaption(e.target.value)} maxLength={2200} placeholder="Écris la légende de ton prochain Reel…"/><button className="publish-button" disabled={reelDraftBusy||!reelDraftCaption.trim()} onClick={()=>void saveReelDraft()}>{reelDraftBusy?'Enregistrement…':'Enregistrer le brouillon'}</button>{reelDrafts.length>0&&<div className="dc-reel-draft-list"><strong>Mes brouillons ({reelDrafts.length})</strong>{reelDrafts.map(item=><div key={item.id}><span>{item.caption||'Sans légende'}<small>Modifié le {new Date(item.updated_at).toLocaleDateString('fr-FR')}</small></span><button className="follow-button" onClick={()=>useReelDraft(item.caption)}>Reprendre</button><button className="follow-button" onClick={()=>void deleteReelDraft(item.id)}>Supprimer</button></div>)}</div>}</section><div className="reels-list">{visibleReels.map(post=><article className="reel-card" key={post.id}><video src={post.mediaUrl} controls playsInline loop muted autoPlay preload="metadata"/><div className="reel-caption"><strong>{post.profile?.display_name||'Membre'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge">✓</span>}</strong><p>{post.caption}</p><div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18}/> {post.likes}</button><button onClick={()=>{setActiveNav('Vidéos');setCommentsFor(post.id);void loadComments(post.id)}}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button></div></div></article>)}{visibleReels.length===0&&<div className="empty-state">Aucune vidéo courte pour le moment. Publie une vidéo dans le fil pour la retrouver ici.</div>}</div></section>}
+          {activeNav === 'Reels' && <section className="reels-page"><div className="welcome-row"><div><div className="eyebrow"><Video size={14}/> VIDÉOS COURTES</div><h1>Reels <span>DEV CONNECT.</span></h1><p>Découvre les vidéos de la communauté.</p></div><select className="filter-button" value={reelMode} onChange={e=>setReelMode(e.target.value as 'for-you'|'following'|'popular')}><option value="for-you">Pour toi</option><option value="following">Abonnements</option><option value="popular">Populaires</option></select></div><div className="dc-reel-topics">{['design','créativité','musique','développement','photographie'].map(tag=><button key={tag} onClick={()=>setQuery(tag)}>#{tag}</button>)}</div><section className="dc-reel-drafts"><div><strong>Préparer un Reel</strong><p>Enregistre une légende ici, puis reprends-la lorsque tu ajoutes ta vidéo.</p></div><textarea value={reelDraftCaption} onChange={e=>setReelDraftCaption(e.target.value)} maxLength={2200} placeholder="Écris la légende de ton prochain Reel…"/><button className="publish-button" disabled={reelDraftBusy||!reelDraftCaption.trim()} onClick={()=>void saveReelDraft()}>{reelDraftBusy?'Enregistrement…':'Enregistrer le brouillon'}</button>{reelDrafts.length>0&&<div className="dc-reel-draft-list"><strong>Mes brouillons ({reelDrafts.length})</strong>{reelDrafts.map(item=><div key={item.id}><span>{item.caption||'Sans légende'}<small>Modifié le {new Date(item.updated_at).toLocaleDateString('fr-FR')}</small></span><button className="follow-button" onClick={()=>useReelDraft(item.caption)}>Reprendre</button><button className="follow-button" onClick={()=>void deleteReelDraft(item.id)}>Supprimer</button></div>)}</div>}</section><div className="reels-list">{visibleReels.map(post=><article className="reel-card" key={post.id}><video src={post.mediaUrl} controls playsInline loop muted preload="none"/><div className="reel-caption"><strong>{post.profile?.display_name||'Membre'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge">✓</span>}</strong><p>{post.caption}</p><div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18}/> {post.likes}</button><button onClick={()=>{setActiveNav('Vidéos');setCommentsFor(post.id);void loadComments(post.id)}}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button></div></div></article>)}{visibleReels.length===0&&<div className="empty-state">Aucune vidéo courte pour le moment. Publie une vidéo dans le fil pour la retrouver ici.</div>}</div></section>}
           {activeNav === 'Messages' && <section className="right-card messages-page">
   <header className="messages-page-header">
     <div>
@@ -1815,7 +1801,7 @@ export default function App() {
     </div>
   </header>
 
-  <div className="messages-workspace">
+  <div className={`messages-workspace ${activeConversation ? 'conversation-open' : ''}`}>
     <aside className="messages-sidebar">
       <section className="messages-side-section">
         <div className="messages-section-heading"><strong>Membres</strong><span>{peopleDirectory.length}</span></div>
@@ -2068,7 +2054,8 @@ export default function App() {
         </section>
       </div>}
       {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Fermer"><X size={16}/></button></div>}
-      <nav className="mobile-bottom-nav">{[{icon:Home,label:'Accueil'},{icon:Compass,label:'Explorer'},{icon:Plus,label:'Créer'},{icon:MessageCircle,label:'Messages'},{icon:Users,label:'Communautés'}].map(({icon:Icon,label})=><button key={label} className={activeNav===label?'active':''} onClick={()=>{if(label==='Créer'){setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}else setActiveNav(label)}}><Icon size={20}/><span>{label}</span></button>)}</nav>
+      <nav className="mobile-bottom-nav">{[{icon:Home,label:'Accueil'},{icon:Compass,label:'Explorer'},{icon:Plus,label:'Créer'},{icon:Video,label:'Reels'},{icon:MessageCircle,label:'Messages'}].map(({icon:Icon,label})=><button key={label} className={activeNav===label?'active':''} onClick={()=>{if(label==='Créer'){setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}else setActiveNav(label)}}><Icon size={20}/><span>{label}</span></button>)}</nav>
+      </Suspense>
     </div>
   )
 }
