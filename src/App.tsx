@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Bell, Bookmark, Compass, Home, ImagePlus, MessageCircle, MoreHorizontal, BarChart3,
   Play, Plus, Search, Send, Settings2, Sparkles, Users, Video,
@@ -6,14 +6,14 @@ import {
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import type { User } from '@supabase/supabase-js'
-import PersonalSpace from './features/PersonalSpace'
-import AdvancedSpaces from './features/AdvancedSpaces'
-import ProfileDashboard from './features/ProfileDashboard'
-import CreatorStudio from './features/CreatorStudio'
-import CommunityRoles from './features/CommunityRoles'
-import MemberFeatures from './features/MemberFeatures'
-import CommunitySuite from './features/CommunitySuite'
-import AdminControlCenter from './features/AdminControlCenter'
+const PersonalSpace = lazy(() => import('./features/PersonalSpace'))
+const AdvancedSpaces = lazy(() => import('./features/AdvancedSpaces'))
+const ProfileDashboard = lazy(() => import('./features/ProfileDashboard'))
+const CreatorStudio = lazy(() => import('./features/CreatorStudio'))
+const CommunityRoles = lazy(() => import('./features/CommunityRoles'))
+const MemberFeatures = lazy(() => import('./features/MemberFeatures'))
+const CommunitySuite = lazy(() => import('./features/CommunitySuite'))
+const AdminControlCenter = lazy(() => import('./features/AdminControlCenter'))
 import PublicLanding from './features/PublicLanding'
 import { translateDocument } from './lib/i18n'
 
@@ -695,17 +695,21 @@ export default function App() {
       .select('id,user_id,media_path,caption,created_at,expires_at')
       .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: true })
-      .limit(300)
+      .limit(100)
     if (error) { notify('Chargement des stories impossible : ' + error.message); return }
     const rows = data ?? []
     const ids = [...new Set(rows.map(row => row.user_id))]
     const { data: profiles } = ids.length
       ? await supabase.from('dc_profiles').select('id,username,display_name,avatar_path').in('id', ids)
       : { data: [] as Profile[] }
-    const built: Story[] = await Promise.all(rows.map(async row => {
-      const { data: signed } = await supabase!.storage.from('dev-connect-stories').createSignedUrl(row.media_path, 3600)
-      return { ...row, profile: (profiles ?? []).find(p => p.id === row.user_id) as Profile | undefined, mediaUrl: signed?.signedUrl }
-    }))
+    const built: Story[] = []
+    for (let index = 0; index < rows.length; index += 8) {
+      const batch = await Promise.all(rows.slice(index, index + 8).map(async row => {
+        const { data: signed } = await supabase!.storage.from('dev-connect-stories').createSignedUrl(row.media_path, 3600)
+        return { ...row, profile: (profiles ?? []).find(p => p.id === row.user_id) as Profile | undefined, mediaUrl: signed?.signedUrl }
+      }))
+      built.push(...batch)
+    }
     setStories(built.filter(story => !!story.mediaUrl))
   }
 
@@ -1659,7 +1663,7 @@ export default function App() {
   useEffect(() => {
     if (!activeLiveRoom || activeNav !== 'En direct') return
     void loadLiveMessages(activeLiveRoom)
-    const timer = window.setInterval(() => { void loadLiveMessages(activeLiveRoom) }, 3000)
+    const timer = window.setInterval(() => { void loadLiveMessages(activeLiveRoom) }, 8000)
     return () => window.clearInterval(timer)
   }, [activeLiveRoom, activeNav])
 
@@ -1719,6 +1723,7 @@ export default function App() {
 
   return (
     <div className="app-shell" dir={isRtl?'rtl':'ltr'} lang={language}>
+      <Suspense fallback={<div className="dc-app-loading" role="status" aria-live="polite">Chargement de DEV CONNECT…</div>}>
       <header className="topbar">
         <button className="mobile-menu icon-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Ouvrir le menu"><Menu size={21} /></button>
         <a className="brand" href="#" onClick={() => setActiveNav('Accueil')}><span className="brand-mark"><span/><span/><span/></span><span>DEV<span className="brand-light">CONNECT</span></span></a>
@@ -1793,7 +1798,7 @@ export default function App() {
             {commentsFor===post.id && <div style={{padding:'0 18px 16px'}}>{(comments[post.id]??[]).map(c=><p key={c.id} style={{fontSize:12,margin:'8px 0'}}>{c.body}</p>)}<div style={{display:'flex',gap:8}}><input value={commentDrafts[post.id]??''} onChange={e=>setCommentDrafts(v=>({...v,[post.id]:e.target.value}))} placeholder="Écrire un commentaire…" style={{...fieldStyle,margin:0,flex:1}}/><button className="publish-button" onClick={()=>addComment(post.id)}>Envoyer</button></div></div>}
           </article>)}</div>
           <div className="feed-end"><Sparkles size={16}/> Fin des publications chargées.</div></>}
-          {activeNav === 'Reels' && <section className="reels-page"><div className="welcome-row"><div><div className="eyebrow"><Video size={14}/> VIDÉOS COURTES</div><h1>Reels <span>DEV CONNECT.</span></h1><p>Découvre les vidéos de la communauté.</p></div><select className="filter-button" value={reelMode} onChange={e=>setReelMode(e.target.value as 'for-you'|'following'|'popular')}><option value="for-you">Pour toi</option><option value="following">Abonnements</option><option value="popular">Populaires</option></select></div><div className="dc-reel-topics">{['design','créativité','musique','développement','photographie'].map(tag=><button key={tag} onClick={()=>setQuery(tag)}>#{tag}</button>)}</div><section className="dc-reel-drafts"><div><strong>Préparer un Reel</strong><p>Enregistre une légende ici, puis reprends-la lorsque tu ajoutes ta vidéo.</p></div><textarea value={reelDraftCaption} onChange={e=>setReelDraftCaption(e.target.value)} maxLength={2200} placeholder="Écris la légende de ton prochain Reel…"/><button className="publish-button" disabled={reelDraftBusy||!reelDraftCaption.trim()} onClick={()=>void saveReelDraft()}>{reelDraftBusy?'Enregistrement…':'Enregistrer le brouillon'}</button>{reelDrafts.length>0&&<div className="dc-reel-draft-list"><strong>Mes brouillons ({reelDrafts.length})</strong>{reelDrafts.map(item=><div key={item.id}><span>{item.caption||'Sans légende'}<small>Modifié le {new Date(item.updated_at).toLocaleDateString('fr-FR')}</small></span><button className="follow-button" onClick={()=>useReelDraft(item.caption)}>Reprendre</button><button className="follow-button" onClick={()=>void deleteReelDraft(item.id)}>Supprimer</button></div>)}</div>}</section><div className="reels-list">{visibleReels.map(post=><article className="reel-card" key={post.id}><video src={post.mediaUrl} controls playsInline loop muted autoPlay preload="metadata"/><div className="reel-caption"><strong>{post.profile?.display_name||'Membre'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge">✓</span>}</strong><p>{post.caption}</p><div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18}/> {post.likes}</button><button onClick={()=>{setActiveNav('Vidéos');setCommentsFor(post.id);void loadComments(post.id)}}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button></div></div></article>)}{visibleReels.length===0&&<div className="empty-state">Aucune vidéo courte pour le moment. Publie une vidéo dans le fil pour la retrouver ici.</div>}</div></section>}
+          {activeNav === 'Reels' && <section className="reels-page"><div className="welcome-row"><div><div className="eyebrow"><Video size={14}/> VIDÉOS COURTES</div><h1>Reels <span>DEV CONNECT.</span></h1><p>Découvre les vidéos de la communauté.</p></div><select className="filter-button" value={reelMode} onChange={e=>setReelMode(e.target.value as 'for-you'|'following'|'popular')}><option value="for-you">Pour toi</option><option value="following">Abonnements</option><option value="popular">Populaires</option></select></div><div className="dc-reel-topics">{['design','créativité','musique','développement','photographie'].map(tag=><button key={tag} onClick={()=>setQuery(tag)}>#{tag}</button>)}</div><section className="dc-reel-drafts"><div><strong>Préparer un Reel</strong><p>Enregistre une légende ici, puis reprends-la lorsque tu ajoutes ta vidéo.</p></div><textarea value={reelDraftCaption} onChange={e=>setReelDraftCaption(e.target.value)} maxLength={2200} placeholder="Écris la légende de ton prochain Reel…"/><button className="publish-button" disabled={reelDraftBusy||!reelDraftCaption.trim()} onClick={()=>void saveReelDraft()}>{reelDraftBusy?'Enregistrement…':'Enregistrer le brouillon'}</button>{reelDrafts.length>0&&<div className="dc-reel-draft-list"><strong>Mes brouillons ({reelDrafts.length})</strong>{reelDrafts.map(item=><div key={item.id}><span>{item.caption||'Sans légende'}<small>Modifié le {new Date(item.updated_at).toLocaleDateString('fr-FR')}</small></span><button className="follow-button" onClick={()=>useReelDraft(item.caption)}>Reprendre</button><button className="follow-button" onClick={()=>void deleteReelDraft(item.id)}>Supprimer</button></div>)}</div>}</section><div className="reels-list">{visibleReels.map(post=><article className="reel-card" key={post.id}><video src={post.mediaUrl} controls playsInline loop muted preload="none"/><div className="reel-caption"><strong>{post.profile?.display_name||'Membre'} {verifiedUserIds.includes(post.user_id)&&<span className="verified-badge">✓</span>}</strong><p>{post.caption}</p><div className="post-actions"><button className={post.liked?'liked':''} onClick={()=>toggleLike(post)}><Heart size={18}/> {post.likes}</button><button onClick={()=>{setActiveNav('Vidéos');setCommentsFor(post.id);void loadComments(post.id)}}><MessageCircle size={18}/> {post.comments}</button><button onClick={()=>sharePost(post)}><Send size={17}/> Partager</button></div></div></article>)}{visibleReels.length===0&&<div className="empty-state">Aucune vidéo courte pour le moment. Publie une vidéo dans le fil pour la retrouver ici.</div>}</div></section>}
           {activeNav === 'Messages' && <section className="right-card messages-page">
   <header className="messages-page-header">
     <div>
@@ -2057,6 +2062,7 @@ export default function App() {
       </div>}
       {notice&&<div className="toast"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Fermer"><X size={16}/></button></div>}
       <nav className="mobile-bottom-nav">{[{icon:Home,label:'Accueil'},{icon:Compass,label:'Explorer'},{icon:Plus,label:'Créer'},{icon:MessageCircle,label:'Messages'},{icon:Users,label:'Communautés'}].map(({icon:Icon,label})=><button key={label} className={activeNav===label?'active':''} onClick={()=>{if(label==='Créer'){setActiveNav('Accueil');window.setTimeout(()=>document.getElementById('composer')?.focus(),50)}else setActiveNav(label)}}><Icon size={20}/><span>{label}</span></button>)}</nav>
+      </Suspense>
     </div>
   )
 }
